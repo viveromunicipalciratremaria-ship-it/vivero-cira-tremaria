@@ -881,6 +881,12 @@ body.admin-open{overflow:hidden}
 @media (max-width:820px){.ventas-grid{grid-template-columns:1fr}.venta-form{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.venta-form{grid-template-columns:1fr}}
 
+/* aviso de SQL pendiente en la pestaña Ventas */
+.aviso-sql{border-left:4px solid var(--accent);background:var(--surface-2, #fbf7ee);padding:16px 18px}
+.aviso-sql strong{display:block;font-size:14px;color:var(--ink);margin-bottom:4px}
+.aviso-sql p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-soft)}
+.aviso-sql code{background:rgba(0,0,0,.06);padding:1px 5px;border-radius:5px;font-size:12px}
+
 /* ---------- Sin desplazamiento horizontal ---------- */
 html{overflow-x:hidden}
 @supports (overflow:clip){ html{overflow-x:clip} }
@@ -1291,7 +1297,7 @@ img,svg,video,canvas{max-width:100%}
       <span class="admin-page-mark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg>
       </span>
-      <span class="admin-page-title"><strong>${''}Administración</strong><small>Vivero Municipal Cira Tremaria</small></span>
+      <span class="admin-page-title"><strong>Administración</strong><small>Vivero Municipal Cira Tremaria</small></span>
     </a>
     <div class="admin-page-actions">
       <button class="btn btn-outline btn-sm" type="button" data-action="admin-exit">← Volver a la tienda</button>
@@ -3558,8 +3564,8 @@ async function cargarAdminNube(){
     supaAdmin('pedidos?select=*,pedido_items(*),clientes(nombre,apellido,telefono,ciudad)&order=created_at.desc&limit=300'),
     supaAdmin('resenas?select=*&order=created_at.desc&limit=200'),
     supaAdmin('administradores?select=email,rol'),
-    supaAdmin('ventas_manuales?select=*&order=fecha.desc&limit=500').catch(() => []),
-    supaAdmin('configuracion?select=clave,valor').catch(() => [])
+    supaAdmin('ventas_manuales?select=*&order=fecha.desc&limit=500').catch(e => { if (e && e.status === 404) state.sqlVentasFalta = true; return []; }),
+    supaAdmin('configuracion?select=clave,valor').catch(e => { if (e && e.status === 404) state.sqlVentasFalta = true; return []; })
   ]);
   if (!Array.isArray(admins) || !admins.length){
     throw new Error('Tu usuario no está registrado como administrador. Agrega su UUID en la tabla administradores (ver docs/GITHUB.md).');
@@ -3706,7 +3712,13 @@ function adminVentasHTML(){
   const meta = Number(state.ventasMeta) || 0;
   const pct = meta > 0 ? Math.min(100, Math.round((d.total / meta) * 100)) : 0;
   const maxTop = tops.length ? tops[0][1] : 1;
-  return `
+    const avisoSql = state.sqlVentasFalta ? `
+    <div class="ventas-card aviso-sql" role="note">
+      <strong>Falta un paso en Supabase (una sola vez)</strong>
+      <p>Pega el archivo <code>supabase/APLICAR-VENTAS.sql</code> en el <em>SQL Editor</em> de Supabase para poder usar
+      <b>ventas manuales</b> y la <b>meta del mes</b>. Las ventas de la tienda y el borrado de pedidos ya funcionan sin problema.</p>
+    </div>` : '';
+return `${avisoSql}
     <div class="ventas-filtros">
       <div class="ventas-presets">
         ${[['hoy','Hoy'],['7d','7 días'],['30d','30 días'],['mes','Este mes'],['mesAnterior','Mes anterior'],['ano','Este año'],['todo','Todo']].map(([k,l]) =>
@@ -3869,6 +3881,33 @@ function eliminarVenta(id){
     }
   });
 }
+/* Borra el pedido sin la función eliminar_pedido() —sirve cuando todavía no se ha
+   pegado APLICAR-VENTAS.sql en Supabase—. Los ítems y el historial del pedido se
+   van solos porque están en cascada. */
+async function borrarPedidoDirecto(id, devolverStock){
+  const pedido = (state.cloudOrders || []).find(o => o.id === id);
+  const items = (pedido && pedido.items) || [];
+  if (devolverStock){
+    for (const it of items){
+      const pid = it.id, cant = Number(it.qty || 0);
+      if (!pid || !cant) continue;
+      try {
+        const fila = await supaAdmin(`productos?select=id,stock&id=eq.${encodeURIComponent(pid)}`);
+        const actual = Array.isArray(fila) && fila[0] ? Number(fila[0].stock || 0) : null;
+        if (actual === null) continue;
+        await supaAdmin(`productos?id=eq.${encodeURIComponent(pid)}`, {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({ stock: actual + cant })
+        });
+      } catch(e){ /* si la planta ya no existe, seguimos con las demás */ }
+    }
+  }
+  await supaAdmin(`pedidos?id=eq.${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Prefer: 'return=representation' }
+  });
+}
 function eliminarPedido(id){
   askConfirm({
     title: 'Eliminar pedido',
@@ -3878,7 +3917,15 @@ function eliminarPedido(id){
     checkbox: { label: 'Devolver las plantas al inventario', checked: true },
     onConfirm: async (devolverStock) => {
       try {
-        await supaAdmin('rpc/eliminar_pedido', { method: 'POST', body: JSON.stringify({ p_id: id, p_devolver_stock: !!devolverStock }) });
+        try {
+          await supaAdmin('rpc/eliminar_pedido', { method: 'POST', body: JSON.stringify({ p_id: id, p_devolver_stock: !!devolverStock }) });
+        } catch (errRpc){
+          /* Si la función todavía no existe en la base de datos, borramos directamente */
+          const msg = String((errRpc && errRpc.message) || '');
+          const sinFuncion = (errRpc && errRpc.status === 404) || /PGRST202|Could not find the function/i.test(msg);
+          if (!sinFuncion) throw errRpc;
+          await borrarPedidoDirecto(id, devolverStock);
+        }
         state.cloudOrders = state.cloudOrders.filter(o => o.id !== id);
         toast(devolverStock ? 'Pedido eliminado y stock devuelto' : 'Pedido eliminado');
         cargarCatalogo();
@@ -4136,6 +4183,6 @@ setTimeout(() => $$('.reveal').forEach(el => el.classList.add('in')), 1500);
 
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62d3b58192d29f1',t:'MTc5NjA3NzE0Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62d3b58192d29f1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
