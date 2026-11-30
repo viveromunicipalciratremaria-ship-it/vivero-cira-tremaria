@@ -1038,6 +1038,9 @@ input.is-locked,textarea.is-locked,select.is-locked{background:var(--surface-2);
             <div class="star-picker" id="starPicker" role="radiogroup" aria-label="Calificación de 1 a 5 estrellas"></div>
             <p class="field-error" id="reviewStarError"></p>
           </div>
+          <div class="session-note" id="reviewAccountNote" hidden>
+            <span>Publicas como <strong id="reviewAccountName"></strong></span>
+          </div>
           <div class="field">
             <label for="reviewName">Tu nombre</label>
             <input id="reviewName" type="text" maxlength="40" placeholder="Ej. María Rodríguez" autocomplete="name">
@@ -1159,9 +1162,9 @@ input.is-locked,textarea.is-locked,select.is-locked{background:var(--surface-2);
 /* ---------- 1. CONFIGURACIÓN (editable) ---------- */
 const CONFIG = {
   brand: 'Vivero Municipal Cira Tremaria',
-  whatsapp: '5841479258053',          // número de WhatsApp sin + ni espacios (para wa.me)
-  phone: '+5841479258053',
-  phoneDisplay: '+58 414-79258053',
+  whatsapp: '584147928053',          // número de WhatsApp sin + ni espacios (para wa.me)
+  phone: '+584147928053',
+  phoneDisplay: '+58 414-7928053',
   location: 'Municipio Simón Bolívar, estado Anzoátegui',
   hours: 'Lunes a sábado, 8:00 a.m. – 5:00 p.m.',
   currency: 'USD',
@@ -1173,7 +1176,7 @@ const CONFIG = {
   shippingRouteUrl: 'https://router.project-osrm.org/route/v1/driving',
   coupon: { code: 'VIVERO10', percent: 10 },
   paymentAccounts: {
-    movil: { banco: 'Banco de Venezuela (0102)', telefono: '0414-79258053', rif: 'G-20000000-0', titular: 'Vivero Municipal Cira Tremaria' },
+    movil: { banco: 'Banco de Venezuela (0102)', telefono: '0414-7928053', rif: 'G-20000000-0', titular: 'Vivero Municipal Cira Tremaria' },
     transferencia: { banco: 'Banco de Venezuela', cuenta: '0102-0000-00-0000000000', rif: 'G-20000000-0', titular: 'Vivero Municipal Cira Tremaria' },
     zelle: { correo: 'pagos@viverociratremaria.org', titular: 'Vivero Cira Tremaria' }
   },
@@ -1184,8 +1187,8 @@ const CONFIG = {
      3) table:   nombre de la tabla de clientes (crear con supabase-schema.sql)
      Mientras estén vacíos, el sitio guarda los registros en este navegador. */
   supabase: {
-    url: '',
-    anonKey: '',
+    url: 'https://hxflpnfermlgrwiful.supabase.co',
+    anonKey: 'sb_publishable_5X0lQKN2wu2KpiAE-GQEpA_tCmwmq_d',
     table: 'clientes'
   },
   registro: {
@@ -2694,7 +2697,8 @@ function setReviewStar(v){
 function submitReview(ev){
   if (ev) ev.preventDefault();
   const name = ($('#reviewName')?.value || '').trim();
-  const city = ($('#reviewCity')?.value || '').trim();
+  const cityField = ($('#reviewCity')?.value || '').trim();
+  const city = cityField || (currentUser() ? (currentUser().ciudad || '') : '');
   const text = ($('#reviewText')?.value || '').trim();
   const errEl = $('#reviewError');
   const starErr = $('#reviewStarError');
@@ -2728,16 +2732,18 @@ const supaTable = () => CONFIG.supabase.table || 'clientes';
 
 async function supaRequest(query, options){
   const base = CONFIG.supabase.url.replace(/\/+$/, '');
-  const res = await fetch(`${base}/rest/v1/${query}`, {
-    ...options,
-    headers: {
-      apikey: CONFIG.supabase.anonKey,
-      Authorization: 'Bearer ' + CONFIG.supabase.anonKey,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-      ...(options && options.headers ? options.headers : {})
-    }
-  });
+  const key = CONFIG.supabase.anonKey;
+  const headers = {
+    apikey: key,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation',
+    ...(options && options.headers ? options.headers : {})
+  };
+  /* Las llaves nuevas de Supabase (sb_publishable_...) NO se envían en Authorization;
+     solo las llaves antiguas tipo JWT (eyJ...) lo necesitan. */
+  if (/^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)) headers.Authorization = 'Bearer ' + key;
+
+  const res = await fetch(`${base}/rest/v1/${query}`, { ...options, headers });
   if (res.status === 409) return 'conflict';
   if (!res.ok){
     let detail = '';
@@ -2822,11 +2828,24 @@ function applySessionToCheckout(){
 }
 function prefillReviewForm(){
   const u = currentUser();
+  if (!u) return;
   const nameEl = $('#reviewName');
-  if (nameEl && u){
+  if (nameEl){
     nameEl.value = userFullName(u);
     nameEl.readOnly = true;
     nameEl.classList.add('is-locked');
+  }
+  const note = $('#reviewAccountNote');
+  if (note){
+    note.hidden = false;
+    $('#reviewAccountName').textContent = [userFullName(u), u.ciudad].filter(Boolean).join(' · ');
+  }
+  const cityEl = $('#reviewCity');
+  if (cityEl){
+    cityEl.value = u.ciudad || '';
+    cityEl.readOnly = true;
+    cityEl.classList.add('is-locked');
+    cityEl.placeholder = u.ciudad ? '' : 'Ej. Barcelona';
   }
 }
 
@@ -2888,7 +2907,16 @@ function renderWelcome(){
       </div>
       <div class="field">
         <label for="wTelefono">Número de teléfono / WhatsApp</label>
-        <input id="wTelefono" type="tel" autocomplete="tel" placeholder="0414-7925805">
+        <input id="wTelefono" type="tel" autocomplete="tel" placeholder="0414-1234567">
+      </div>
+      <div class="field">
+        <label for="wCiudad">Ciudad</label>
+        <input id="wCiudad" type="text" list="ciudadesList" autocomplete="address-level2" placeholder="Ej. Barcelona">
+        <datalist id="ciudadesList">
+          <option value="Barcelona"></option>
+          <option value="Puerto La Cruz"></option>
+          <option value="Lechería"></option>
+        </datalist>
       </div>
       <p class="field-error" id="wError"></p>
       <button class="btn btn-primary btn-block" type="button" data-action="welcome-register">Crear mi cuenta y entrar</button>
@@ -2930,12 +2958,14 @@ async function welcomeRegister(){
   const nombre = ($('#wNombre')?.value || '').trim();
   const apellido = ($('#wApellido')?.value || '').trim();
   const telefono = ($('#wTelefono')?.value || '').trim();
+  const ciudad = ($('#wCiudad')?.value || '').trim();
   if (nombre.length < 2){ welcomeError('Escribe tu nombre.'); return; }
   if (apellido.length < 2){ welcomeError('Escribe tu apellido.'); return; }
   if (telefono.replace(/\D/g, '').length < 7){ welcomeError('Escribe un número de teléfono válido.'); return; }
+  if (ciudad.length < 3){ welcomeError('Escribe tu ciudad (Ej. Barcelona).'); return; }
   const cliente = {
     email: state.pendingEmail,
-    nombre, apellido, telefono,
+    nombre, apellido, telefono, ciudad,
     created_at: new Date().toISOString()
   };
   const btn = $('[data-action="welcome-register"]');
@@ -2977,6 +3007,7 @@ function openAccount(){
         <div><span>Apellido</span><strong>${esc(u.apellido || '-')}</strong></div>
         <div><span>Correo</span><strong>${esc(u.email || '-')}</strong></div>
         <div><span>Teléfono</span><strong>${esc(u.telefono || '-')}</strong></div>
+        <div><span>Ciudad</span><strong>${esc(u.ciudad || '-')}</strong></div>
       </div>
       <button class="btn btn-primary btn-block" type="button" data-action="open-orders">Ver mis pedidos</button>
       <button class="btn btn-outline btn-block" type="button" data-action="logout">Cerrar sesión</button>
@@ -3189,6 +3220,6 @@ setTimeout(() => $$('.reveal').forEach(el => el.classList.add('in')), 1500);
 
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a5cc242f0ca67429',t:'MTc5NTA1OTA3OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a5cc242f0ca67429',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62c6279d847a52d',t:'MTc5NjA2ODI2Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62c6279d847a52d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a5cc242f0ca67429',t:'MTc5NTA1OTA3OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a5cc242f0ca67429',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62cd05b4bd68047',t:'MTc5NjA3Mjc2NA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62cd05b4bd68047',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
