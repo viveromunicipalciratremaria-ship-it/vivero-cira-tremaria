@@ -2231,9 +2231,10 @@ function backStep(){
   else if (state.checkoutStep === 3){ state.checkoutStep = 2; renderCheckout(); }
 }
 function newOrderId(){ return `VMCT-${new Date().getFullYear()}-${String(state.orders.length + 1).padStart(4,'0')}`; }
-function placeOrder(){
+async function placeOrder(){
   const terms = $('#termsCheck');
   if (!terms || !terms.checked){ toast('Debes aceptar la confirmación del pedido.'); return; }
+  if (state.placingOrder) return;
   const t = totals();
   const order = {
     id: newOrderId(), date: new Date().toISOString(),
@@ -2244,11 +2245,39 @@ function placeOrder(){
     userEmail: (currentUser() && currentUser().email) || state.checkoutData.email || '',
     status:'En espera'
   };
-  order.items.forEach(i => { const p = byId(i.id); if (p){ p.stock = Math.max(0, p.stock - i.qty); saveProductOverride(p); } });
+
+  const btn = $('[data-action="place-order"]');
+  if (supaReady()){
+    state.placingOrder = true;
+    if (btn){ btn.disabled = true; btn.textContent = 'Guardando pedido…'; }
+    try {
+      const r = await guardarPedidoEnNube(order);
+      order.cloud = true;
+      if (r && r.pedido_id) order.id = r.pedido_id;
+      if (r && r.total != null) order.total = Number(r.total);
+      toast('¡Pedido registrado con éxito!');
+      cargarCatalogo();                       // refresca stock desde la nube
+    } catch (e){
+      console.warn('Error al guardar el pedido en Supabase:', e);
+      const msg = String(e.message || '');
+      const esValidacion = e.code === 'P0001' || /Solo quedan|no está disponible|no tiene plantas|Cantidad/i.test(msg);
+      state.placingOrder = false;
+      if (btn){ btn.disabled = false; btn.textContent = 'Confirmar pedido'; }
+      if (esValidacion){ toast(msg); return; }
+      order.cloud = false;
+      order.pendingSync = true;
+      toast('Sin conexión con la nube: guardamos tu pedido en este dispositivo');
+    }
+    state.placingOrder = false;
+    if (btn){ btn.disabled = false; btn.textContent = 'Confirmar pedido'; }
+  }
+  if (!order.cloud){
+    order.items.forEach(i => { const p = byId(i.id); if (p && !catalogoEnNube){ p.stock = Math.max(0, p.stock - i.qty); saveProductOverride(p); } });
+  }
   state.orders.unshift(order);
   state.cart = {}; state.coupon = null; state.lastOrder = order; state.checkoutStep = 4;
   persist(); updateCounts(); renderCart(); renderCheckout();
-  toast('¡Pedido registrado con éxito!');
+  if (!order.cloud) toast('¡Pedido registrado con éxito!');
 }
 function waMessage(order){
   const d = order.customer || {};
@@ -2379,8 +2408,15 @@ function myOrders(){
   const e = String(u.email).toLowerCase();
   return state.orders.filter(o => String(o.userEmail || (o.customer && o.customer.email) || '').toLowerCase() === e);
 }
-function openOrders(){
-  const orders = myOrders();
+async function openOrders(){
+  let orders = myOrders();
+  if (supaReady() && currentUser() && currentUser().email){
+    const nube = await fetchMisPedidos();
+    if (nube && nube.length){
+      const ids = new Set(nube.map(o => o.id));
+      orders = nube.concat(orders.filter(o => !ids.has(o.id)));
+    }
+  }
   $('#ordersBody').innerHTML = `${closeBtn}
     <div class="orders-head">
       <div>
@@ -2432,22 +2468,62 @@ function saveProductOverride(p){
   persist();
 }
 function openAdminLogin(){
+  const modoNube = supaReady();
   $('#adminLoginBody').innerHTML = `${closeBtn}
     <div class="admin-login">
       <div class="admin-lock"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg></div>
       <h2>Panel de administración</h2>
-      <p>Gestiona pedidos e inventario del vivero.</p>
+      <p>${modoNube ? 'Entra con el correo y la contraseña del vivero.' : 'Gestiona pedidos e inventario.'}</p>
+      ${modoNube ? `
+        <div class="field"><label for="adminEmail">Correo electrónico</label><input id="adminEmail" type="email" placeholder="admin@viverociratremaria.org" autocomplete="username" value="${esc(authEmail())}"></div>
+        <div class="field"><label for="adminPass">Contraseña</label><input id="adminPass" type="password" placeholder="••••••••" autocomplete="current-password"></div>
+      ` : ''}
+      <p class="field-error" id="adminError"></p>
       <button class="btn btn-primary btn-block" type="button" data-action="admin-login">Entrar al panel</button>
-      <p class="drawer-note">Acceso restringido al personal del vivero.</p>
+      <p class="drawer-note">${modoNube ? 'Acceso protegido con Supabase Auth.' : 'Acceso restringido al personal del vivero.'}</p>
     </div>`;
   openModal('adminLoginModal');
+  setTimeout(() => { const f = $('#adminEmail') || null; if (f) f.focus(); }, 150);
 }
-function doAdminLogin(){
-  LS.set('admin', '1');
-  toast('Bienvenido, administrador');
-  openAdmin();
+async function doAdminLogin(){
+  const errEl = $('#adminError');
+  const showErr = m => { if (errEl){ errEl.textContent = m; errEl.classList.add('show'); } };
+  if (!supaReady()){
+    LS.set('admin', '1');
+    toast('Bienvenido, administrador');
+    openAdmin();
+    return;
+  }
+  const email = ($('#adminEmail')?.value || '').trim();
+  const pass = $('#adminPass')?.value || '';
+  if (!email || !pass){ showErr('Escribe tu correo y contraseña.'); return; }
+  const btn = $('[data-action="admin-login"]');
+  if (btn){ btn.disabled = true; btn.textContent = 'Entrando…'; }
+  try {
+    await adminSignIn(email, pass);
+    await cargarAdminNube();
+    LS.set('admin', '1');
+    toast('Bienvenido, administrador');
+    openAdmin();
+  } catch (e){
+    console.warn(e);
+    clearAuth();
+    const msg = String(e.message || '');
+    showErr(/Invalid login/i.test(msg) ? 'Correo o contraseña incorrectos.' : msg);
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = 'Entrar al panel'; }
+  }
 }
-function openAdmin(){
+async function openAdmin(){
+  if (supaReady() && !state.cloudAdmin){
+    try {
+      await cargarAdminNube();
+    } catch (e){
+      console.warn(e);
+      toast(String(e.message || 'No se pudo cargar el panel'));
+      if (!authToken()){ openAdminLogin(); return; }
+    }
+  }
   renderAdmin();
   openModal('adminModal');
 }
@@ -2470,7 +2546,8 @@ function renderAdmin(){
       <button type="button" class="admin-tab ${tab === 'inventario' ? 'active' : ''}" data-action="admin-tab" data-tab="inventario">Inventario <span class="admin-count">${PRODUCTS.length}</span></button>
       <button type="button" class="admin-tab ${tab === 'resenas' ? 'active' : ''}" data-action="admin-tab" data-tab="resenas">Reseñas <span class="admin-count">${state.reviews.length}</span></button>
     </div>
-    <div id="adminTabBody">${adminTabHTML()}</div>`;
+    <div id="adminTabBody">${adminTabHTML()}</div>
+    <p class="drawer-note" style="padding:0 28px 18px">${state.cloudAdmin ? 'Conectado a Supabase: los pedidos, el inventario y las reseñas se guardan en la nube.' : 'Modo local: los datos están guardados solo en este navegador.'}</p>`;
 }
 function adminTabHTML(){
   if (state.adminTab === 'inventario') return adminInventoryHTML();
@@ -2478,18 +2555,19 @@ function adminTabHTML(){
   return adminOrdersHTML();
 }
 function adminReviewsHTML(){
-  const avg = reviewAverage();
-  const total = state.reviews.length;
+  const lista = adminReviewSource();
+  const avg = lista.length ? lista.reduce((a, r) => a + r.rating, 0) / lista.length : 0;
+  const total = lista.length;
   return `
     <div class="admin-stats">
       <div class="admin-stat"><span>Promedio</span><strong>${total ? avg.toFixed(1) + ' ★' : '—'}</strong></div>
       <div class="admin-stat"><span>Comentarios</span><strong>${total}</strong></div>
-      <div class="admin-stat"><span>5 estrellas</span><strong>${state.reviews.filter(r => r.rating === 5).length}</strong></div>
-      <div class="admin-stat"><span>1 estrella</span><strong>${state.reviews.filter(r => r.rating === 1).length}</strong></div>
-      <div class="admin-stat"><span>Últimos 7 días</span><strong>${state.reviews.filter(r => (Date.now() - new Date(r.date)) < 6048e5).length}</strong></div>
+      <div class="admin-stat"><span>5 estrellas</span><strong>${lista.filter(r => r.rating === 5).length}</strong></div>
+      <div class="admin-stat"><span>1 estrella</span><strong>${lista.filter(r => r.rating === 1).length}</strong></div>
+      <div class="admin-stat"><span>Últimos 7 días</span><strong>${lista.filter(r => (Date.now() - new Date(r.date)) < 6048e5).length}</strong></div>
     </div>
     <p class="drawer-note">Los comentarios se publican automáticamente en la tienda. Elimina aquí cualquiera que no corresponda.</p>
-    ${total ? state.reviews.slice().sort((a,b) => new Date(b.date) - new Date(a.date)).map(r => `
+    ${total ? lista.slice().sort((a,b) => new Date(b.date) - new Date(a.date)).map(r => `
       <div class="admin-review-row">
         <div class="admin-review-main">
           <div class="review-top">
@@ -2506,14 +2584,17 @@ function refreshAdminTab(){
   const b = $('#adminTabBody');
   if (b) b.innerHTML = adminTabHTML();
 }
+function adminOrderSource(){ return state.cloudAdmin ? state.cloudOrders : state.orders; }
+function adminReviewSource(){ return state.cloudAdmin ? state.cloudReviews : state.reviews; }
 function adminOrdersHTML(){
   const f = state.adminOrderFilter;
-  const counts = s => state.orders.filter(o => o.status === s).length;
-  const total = state.orders.reduce((a, o) => a + o.total, 0);
-  const list = state.orders.filter(o => f === 'todos' || o.status === f);
+  const todos = adminOrderSource();
+  const counts = s => todos.filter(o => o.status === s).length;
+  const total = todos.filter(o => o.status !== 'Cancelado').reduce((a, o) => a + o.total, 0);
+  const list = todos.filter(o => f === 'todos' || o.status === f);
   return `
     <div class="admin-stats">
-      <div class="admin-stat"><span>Total pedidos</span><strong>${state.orders.length}</strong></div>
+      <div class="admin-stat"><span>Total pedidos</span><strong>${todos.length}</strong></div>
       <div class="admin-stat"><span>En espera</span><strong>${counts('En espera')}</strong></div>
       <div class="admin-stat"><span>Confirmados</span><strong>${counts('Confirmado')}</strong></div>
       <div class="admin-stat"><span>En vía</span><strong>${counts('En vía')}</strong></div>
@@ -2568,8 +2649,20 @@ function adminOrderCardHTML(o){
     </div>
   </div>`;
 }
-function setOrderStatus(id, status){
-  const o = state.orders.find(x => x.id === id);
+async function setOrderStatus(id, status){
+  const lista = adminOrderSource();
+  const o = lista.find(x => x.id === id);
+  if (state.cloudAdmin){
+    try {
+      await supaAdmin('rpc/cambiar_estado_pedido', { method: 'POST', body: JSON.stringify({ p_id: id, p_estado: status, p_nota: null }) });
+      if (o) o.status = status;
+      refreshAdminTab();
+      toast(`Pedido ${id} → ${status}`);
+    } catch (e){
+      toast('No se pudo cambiar el estatus: ' + (e.message || ''));
+    }
+    return;
+  }
   if (!o) return;
   o.status = status;
   persist();
@@ -2582,7 +2675,7 @@ function adminInventoryHTML(){
       <div class="field" style="flex:1;min-width:220px;margin:0">
         <input type="text" placeholder="Buscar planta por nombre…" data-admin-search aria-label="Buscar en inventario">
       </div>
-      <button class="btn btn-outline btn-sm" type="button" data-action="admin-reset-inventory">Restablecer valores originales</button>
+      ${catalogoEnNube ? '' : '<button class="btn btn-outline btn-sm" type="button" data-action="admin-reset-inventory">Restablecer valores originales</button>'}
     </div>
     <p class="drawer-note">Los cambios se guardan en este navegador y se aplican de inmediato en la tienda.</p>
     <div id="adminInvList">${adminInventoryListHTML('')}</div>`;
@@ -2604,22 +2697,40 @@ function adminInventoryListHTML(q){
       <label class="inv-toggle"><input type="checkbox" data-admin-visible data-id="${p.id}" ${p.visible === false ? '' : 'checked'}><span>Visible</span></label>
     </div>`).join('');
 }
-function setProductField(id, field, value){
+async function setProductField(id, field, value){
   const p = byId(id);
   if (!p) return;
   const num = Number(value);
   if (Number.isNaN(num) || num < 0){ refreshAdminTab(); return; }
-  p[field] = field === 'price' ? Math.round(num * 100) / 100 : Math.round(num);
-  saveProductOverride(p);
+  const nuevo = field === 'price' ? Math.round(num * 100) / 100 : Math.round(num);
+  p[field] = nuevo;
+  if (state.cloudAdmin && catalogoEnNube){
+    const col = field === 'price' ? 'precio' : 'stock';
+    try {
+      await supaAdmin(`productos?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ [col]: nuevo }) });
+    } catch (e){
+      toast('No se pudo guardar en la nube: ' + (e.message || ''));
+    }
+  } else {
+    saveProductOverride(p);
+  }
   renderProducts(); updateCounts();
   refreshAdminTab();
   toast('Inventario actualizado');
 }
-function setProductVisible(id, visible){
+async function setProductVisible(id, visible){
   const p = byId(id);
   if (!p) return;
   p.visible = visible;
-  saveProductOverride(p);
+  if (state.cloudAdmin && catalogoEnNube){
+    try {
+      await supaAdmin(`productos?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ visible }) });
+    } catch (e){
+      toast('No se pudo guardar en la nube: ' + (e.message || ''));
+    }
+  } else {
+    saveProductOverride(p);
+  }
   renderProducts(); updateCounts();
   refreshAdminTab();
   toast(visible ? `${p.name} visible en tienda` : `${p.name} oculta de la tienda`);
@@ -2708,15 +2819,40 @@ function submitReview(ev){
   const author = name || (u ? userFullName(u) : '');
   if (!author){ if (errEl){ errEl.textContent = 'Escribe tu nombre para publicar.'; errEl.classList.add('show'); } return; }
   if (text.length < 8){ if (errEl){ errEl.textContent = 'Tu comentario es muy corto (mínimo 8 caracteres).'; errEl.classList.add('show'); } return; }
-  state.reviews.unshift({ id: 'RV-' + Date.now().toString(36).toUpperCase(), name: author, city, text, rating: state.reviewDraft, date: new Date().toISOString(), email: (u && u.email) || '' });
+  const nueva = { id: 'RV-' + Date.now().toString(36).toUpperCase(), name: author, city, text, rating: state.reviewDraft, date: new Date().toISOString(), email: (u && u.email) || '' };
+  state.reviews.unshift(nueva);
   persist();
+  if (supaReady()){
+    guardarResenaEnNube(nueva).then(rows => {
+      if (Array.isArray(rows) && rows[0] && rows[0].id){
+        nueva.id = rows[0].id;
+        nueva.cloud = true;
+        persist();
+        renderReviews();
+      }
+    }).catch(e => console.warn('La reseña quedó guardada solo en este dispositivo:', e));
+  }
   state.reviewDraft = 0;
   $('#reviewName').value = ''; if ($('#reviewCity')) $('#reviewCity').value = ''; $('#reviewText').value = '';
   renderReviews();
   if (state.adminTab === 'resenas' && isAdmin()) refreshAdminTab();
   toast('¡Gracias por tu opinión!');
 }
-function deleteReview(id){
+async function deleteReview(id){
+  if (state.cloudAdmin){
+    try {
+      await supaAdmin(`resenas?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+      state.cloudReviews = state.cloudReviews.filter(r => r.id !== id);
+      state.reviews = state.reviews.filter(r => r.id !== id);
+      persist();
+      renderReviews();
+      refreshAdminTab();
+      toast('Comentario eliminado');
+    } catch (e){
+      toast('No se pudo eliminar: ' + (e.message || ''));
+    }
+    return;
+  }
   state.reviews = state.reviews.filter(r => r.id !== id);
   persist();
   renderReviews();
@@ -2747,8 +2883,11 @@ async function supaRequest(query, options){
   if (res.status === 409) return 'conflict';
   if (!res.ok){
     let detail = '';
-    try { detail = (await res.text()).slice(0, 180); } catch(e){}
-    throw new Error('Supabase ' + res.status + ' ' + detail);
+    try { detail = (await res.text()).slice(0, 400); } catch(e){}
+    const err = new Error(detail || ('Supabase ' + res.status));
+    err.status = res.status;
+    try { const j = JSON.parse(detail); err.message = j.message || j.hint || detail; err.code = j.code || ''; } catch(e2){}
+    throw err;
   }
   if (res.status === 204) return null;
   try { return await res.json(); } catch(e){ return null; }
@@ -3016,6 +3155,223 @@ function openAccount(){
   openModal('accountModal');
 }
 
+/* ---------- CATÁLOGO EN LA NUBE ---------- */
+const PRODUCTS_LOCALES = PRODUCTS.map(p => ({ ...p }));   // respaldo si Supabase falla
+let catalogoEnNube = false;
+
+function mapProducto(db){
+  const local = PRODUCTS_LOCALES.find(p => p.id === db.id) || {};
+  return {
+    id: db.id,
+    name: db.nombre,
+    sci: db.cientifico || local.sci || '',
+    category: db.categoria,
+    price: Number(db.precio),
+    stock: Number(db.stock),
+    badge: db.badge || '',
+    featured: db.destacado ? 1 : 0,
+    image: db.imagen_url || local.image || '',
+    luz: local.luz || '', riego: local.riego || '', dificultad: local.dificultad || '',
+    altura: local.altura || '', tags: local.tags || [],
+    desc: db.descripcion || local.desc || '',
+    visible: db.visible !== false,
+    orden: db.orden == null ? 100 : db.orden
+  };
+}
+async function cargarCatalogo(){
+  if (!supaReady()) return;
+  try {
+    const rows = await supaRequest('productos?select=*&order=orden.asc');
+    if (!Array.isArray(rows) || !rows.length) return;
+    PRODUCTS.length = 0;
+    rows.forEach(r => PRODUCTS.push(mapProducto(r)));
+    catalogoEnNube = true;
+    state.productOverrides = {};                 // la nube manda
+    if (typeof renderChips === 'function'){ renderChips(); renderProducts(); updateCounts(); }
+  } catch (e){
+    console.warn('No se pudo cargar el catálogo desde Supabase; se usa el catálogo local:', e);
+  }
+}
+
+/* ---------- PEDIDOS EN LA NUBE ---------- */
+function pagoPayload(d){
+  return {
+    tipo: d.payment || '', subtipo: d.paySubtipo || '', banco: d.payBanco || '',
+    telefono: d.payTelefono || '', titular: d.payTitular || '', referencia: d.payReferencia || '',
+    fecha: d.payFecha || '', monto: d.payMonto || '', moneda: d.payMoneda || '',
+    cambio: d.payCambio || '', billete: d.payBillete || '', nota: d.payNotas || ''
+  };
+}
+async function guardarPedidoEnNube(order){
+  const d = state.checkoutData;
+  const payload = {
+    id: order.id,
+    cliente_email: order.userEmail || '',
+    envio: order.shipping || 0,
+    descuento: order.discount || 0,
+    entrega: d.delivery || 'local',
+    direccion: d.delivery === 'retiro' ? 'Retiro en el vivero' : (d.direccion || ''),
+    lat: d.lat == null ? '' : String(d.lat),
+    lng: d.lng == null ? '' : String(d.lng),
+    map_url: d.mapUrl || '',
+    distancia_km: d.distanceKm == null ? '' : String(d.distanceKm),
+    metodo_pago: d.payment || '',
+    pago: pagoPayload(d),
+    notas: d.notas || '',
+    items: order.items.map(i => ({ producto_id: i.id, cantidad: i.qty, nombre: i.name }))
+  };
+  return supaRequest('rpc/crear_pedido', { method: 'POST', body: JSON.stringify({ p: payload }) });
+}
+async function fetchMisPedidos(){
+  const u = currentUser();
+  if (!supaReady() || !u || !u.email || !u.telefono) return null;
+  try {
+    const rows = await supaRequest('rpc/mis_pedidos', {
+      method: 'POST',
+      body: JSON.stringify({ p_email: u.email, p_telefono: u.telefono })
+    });
+    if (!Array.isArray(rows)) return null;
+    return rows.map(r => ({
+      id: r.id,
+      date: r.created_at,
+      status: r.estado,
+      total: Number(r.total),
+      shipping: Number(r.envio || 0),
+      subtotal: Number(r.total) - Number(r.envio || 0),
+      discount: 0,
+      items: (r.items || []).map(i => ({ id: '', name: i.nombre, qty: Number(i.cantidad), price: Number(i.precio) })),
+      customer: {
+        nombre: userFullName(u), email: u.email, telefono: u.telefono, ciudad: u.ciudad,
+        delivery: r.entrega, payment: r.metodo_pago
+      },
+      cloud: true
+    }));
+  } catch (e){
+    console.warn('No se pudo leer el historial en la nube:', e);
+    return null;
+  }
+}
+
+/* ---------- RESEÑAS EN LA NUBE ---------- */
+function mapResena(db){
+  return {
+    id: db.id, name: db.nombre, city: db.ciudad || '',
+    rating: Number(db.rating), text: db.texto, date: db.created_at,
+    email: db.cliente_email || '', aprobada: db.aprobada !== false, cloud: true
+  };
+}
+async function cargarResenas(){
+  if (!supaReady()) return;
+  try {
+    const rows = await supaRequest('resenas?select=*&aprobada=eq.true&order=created_at.desc');
+    if (!Array.isArray(rows)) return;
+    state.reviews = rows.map(mapResena);
+    store('reviews', state.reviews);
+    if (typeof renderReviews === 'function') renderReviews();
+  } catch (e){
+    console.warn('No se pudieron cargar las reseñas de la nube:', e);
+  }
+}
+async function guardarResenaEnNube(r){
+  return supaRequest('resenas', {
+    method: 'POST',
+    body: JSON.stringify([{
+      cliente_email: r.email || null,
+      nombre: r.name,
+      ciudad: r.city || '',
+      rating: r.rating,
+      texto: r.text,
+      aprobada: true
+    }])
+  });
+}
+
+/* ---------- ADMINISTRADOR CON SUPABASE AUTH ---------- */
+const AUTH_KEYS = { token: 'admin_token', refresh: 'admin_refresh', exp: 'admin_exp', mail: 'admin_email' };
+function authToken(){ return LS.get(AUTH_KEYS.token) || ''; }
+function authEmail(){ return LS.get(AUTH_KEYS.mail) || CONFIG.admin.email; }
+function clearAuth(){
+  LS.set(AUTH_KEYS.token, ''); LS.set(AUTH_KEYS.refresh, ''); LS.set(AUTH_KEYS.exp, ''); LS.set(AUTH_KEYS.mail, '');
+  state.cloudAdmin = false; state.cloudOrders = []; state.cloudReviews = [];
+}
+async function supaAuth(path, payload){
+  const base = CONFIG.supabase.url.replace(/\/+$/, '');
+  const res = await fetch(`${base}/auth/v1/${path}`, {
+    method: 'POST',
+    headers: { apikey: CONFIG.supabase.anonKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error_description || data.msg || data.message || 'No se pudo iniciar sesión');
+  return data;
+}
+async function adminSignIn(email, password){
+  const data = await supaAuth('token?grant_type=password', { email, password });
+  LS.set(AUTH_KEYS.token, data.access_token);
+  LS.set(AUTH_KEYS.refresh, data.refresh_token || '');
+  LS.set(AUTH_KEYS.exp, String(Date.now() + (data.expires_in || 3600) * 1000 - 60000));
+  LS.set(AUTH_KEYS.mail, email);
+  return data;
+}
+async function ensureAuthToken(){
+  const token = authToken();
+  const exp = Number(LS.get(AUTH_KEYS.exp) || 0);
+  if (token && Date.now() < exp) return token;
+  const refresh = LS.get(AUTH_KEYS.refresh);
+  if (!refresh) return token;
+  try {
+    const d = await supaAuth('token?grant_type=refresh_token', { refresh_token: refresh });
+    LS.set(AUTH_KEYS.token, d.access_token);
+    LS.set(AUTH_KEYS.refresh, d.refresh_token || refresh);
+    LS.set(AUTH_KEYS.exp, String(Date.now() + (d.expires_in || 3600) * 1000 - 60000));
+    return d.access_token;
+  } catch (e){
+    clearAuth();
+    return '';
+  }
+}
+async function supaAdmin(query, options){
+  const token = await ensureAuthToken();
+  if (!token) throw new Error('Sesión de administrador expirada');
+  return supaRequest(query, {
+    ...(options || {}),
+    headers: { Authorization: 'Bearer ' + token, ...((options && options.headers) || {}) }
+  });
+}
+function mapPedidoAdmin(r){
+  const c = r.clientes || {};
+  const p = r.pago || {};
+  return {
+    id: r.id, date: r.created_at, status: r.estado, total: Number(r.total || 0),
+    subtotal: Number(r.subtotal || 0), shipping: Number(r.envio || 0), discount: Number(r.descuento || 0),
+    items: (r.pedido_items || []).map(i => ({ id: i.producto_id || '', name: i.nombre, qty: i.cantidad, price: Number(i.precio_unitario) })),
+    customer: {
+      nombre: [c.nombre, c.apellido].filter(Boolean).join(' ') || 'Cliente',
+      telefono: c.telefono || '', email: r.cliente_email || '', ciudad: c.ciudad || '',
+      delivery: r.entrega, direccion: r.direccion || '', mapUrl: r.map_url || '',
+      distanceKm: r.distancia_km, notas: r.notas || '', payment: r.metodo_pago || 'movil',
+      paySubtipo: p.subtipo || '', payBanco: p.banco || '', payTelefono: p.telefono || '',
+      payTitular: p.titular || '', payReferencia: p.referencia || '', payFecha: p.fecha || '',
+      payMonto: p.monto || '', payMoneda: p.moneda || 'USD', payCambio: p.cambio || '',
+      payBillete: p.billete || '', payNotas: p.nota || ''
+    },
+    cloud: true
+  };
+}
+async function cargarAdminNube(){
+  const [pedidos, resenas, admins] = await Promise.all([
+    supaAdmin('pedidos?select=*,pedido_items(*),clientes(nombre,apellido,telefono,ciudad)&order=created_at.desc&limit=200'),
+    supaAdmin('resenas?select=*&order=created_at.desc&limit=200'),
+    supaAdmin('administradores?select=email,rol')
+  ]);
+  if (!Array.isArray(admins) || !admins.length){
+    throw new Error('Tu usuario no está registrado como administrador. Agrega su UUID en la tabla administradores (ver docs/GITHUB.md).');
+  }
+  state.cloudOrders = (pedidos || []).map(mapPedidoAdmin);
+  state.cloudReviews = (resenas || []).map(r => ({ ...mapResena(r), aprobada: r.aprobada !== false }));
+  state.cloudAdmin = true;
+}
+
 /* ---------- 11. ESTADO GENERAL ---------- */
 function updateCounts(){
   $('#cartCount').textContent = cartQty();
@@ -3121,7 +3477,7 @@ document.addEventListener('click', e => {
     case 'welcome-guest': welcomeGuest(); break;
     case 'checkout-edit-data': state.editCheckoutData = true; renderCheckout(); break;
     case 'admin-login': doAdminLogin(); break;
-    case 'admin-logout': LS.set('admin', ''); closeOverlays(); toast('Sesión de administrador cerrada'); break;
+    case 'admin-logout': LS.set('admin', ''); clearAuth(); closeOverlays(); toast('Sesión de administrador cerrada'); break;
     case 'admin-tab': state.adminTab = el.dataset.tab; renderAdmin(); break;
     case 'admin-reset-inventory': resetInventory(); break;
     case 'category': state.category = el.dataset.cat; state.visible = 8; renderChips(); renderProducts(); break;
@@ -3207,6 +3563,8 @@ renderProducts();
 renderCart();
 updateCounts();
 renderReviews();
+cargarCatalogo();
+cargarResenas();
 renderAccount();
 applySessionToCheckout();
 if (needsWelcome()) openWelcome(true);
@@ -3220,6 +3578,6 @@ setTimeout(() => $$('.reveal').forEach(el => el.classList.add('in')), 1500);
 
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a5cc242f0ca67429',t:'MTc5NTA1OTA3OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a5cc242f0ca67429',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62ce4a84fc0f498',t:'MTc5NjA3MzU5Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62ce4a84fc0f498',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a5cc242f0ca67429',t:'MTc5NTA1OTA3OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a5cc242f0ca67429',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62cfad76f5fa4c1',t:'MTc5NjA3NDUwNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62cfad76f5fa4c1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
