@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnóstico de conexión · Vivero Cira Tremaria</title>
+<style>
+  :root{--bg:#f7f5ee;--surface:#fff;--ink:#18352a;--soft:#63736a;--brand:#0a5a30;--line:#e4ded0;--ok:#2e7d53;--err:#b8452f;--warn:#b07d00}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;padding:24px}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:1.5rem;margin:0 0 6px}
+  p.sub{color:var(--soft);font-size:14px;margin:0 0 22px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+  label{display:block;font-size:12.5px;font-weight:600;margin-bottom:6px}
+  input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:13.5px;background:#fff;color:var(--ink)}
+  .field{margin-bottom:14px}
+  button{width:100%;padding:13px;border:0;border-radius:11px;background:var(--brand);color:#fff;font:inherit;font-weight:600;font-size:14.5px;cursor:pointer}
+  button:disabled{opacity:.6;cursor:progress}
+  .result{margin-top:16px;display:grid;gap:10px}
+  .row{display:flex;gap:11px;align-items:flex-start;border:1px solid var(--line);border-radius:11px;padding:12px 14px;font-size:13.5px;background:#fff}
+  .dot{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:0 0 auto;background:#ccc}
+  .dot.ok{background:var(--ok)}.dot.err{background:var(--err)}.dot.warn{background:var(--warn)}
+  .row strong{display:block;margin-bottom:2px}
+  .row code,.row small{font-size:12px;color:var(--soft);word-break:break-all;display:block;margin-top:3px}
+  .hint{font-size:12.5px;color:var(--soft);margin-top:10px;line-height:1.6}
+  pre{background:#0d1b15;color:#d8f0dd;padding:12px;border-radius:10px;font-size:12px;overflow:auto;margin:10px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Diagnóstico de conexión con Supabase</h1>
+  <p class="sub">Pega los datos de tu proyecto y pulsa el botón. No se guarda nada.</p>
+
+  <div class="card">
+    <div class="field">
+      <label for="url">Project URL</label>
+      <input id="url" value="https://hxflpnfermlgrwiful.supabase.co" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="key">Clave publicable (sb_publishable_…)</label>
+      <input id="key" value="sb_publishable_5X0lQKN2wu2KpiAE-GQEpA_tCmwmq_d" autocomplete="off" spellcheck="false">
+    </div>
+    <button id="go">Probar conexión</button>
+    <div class="result" id="out"></div>
+    <p class="hint">Usa <b>solo</b> la clave publicable. La llave secreta (<code>sb_secret_…</code>) nunca va en el navegador.</p>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const out = $('#out');
+
+function row(state, title, detail){
+  return `<div class="row"><span class="dot ${state}"></span><div><strong>${title}</strong>${detail ? `<small>${detail}</small>` : ''}</div></div>`;
+}
+
+async function probe(url, key, path){
+  const res = await fetch(`${url}/rest/v1/${path}`, {
+    headers: { apikey: key, Accept: 'application/json' }
+  });
+  let body = '';
+  try { body = (await res.text()).slice(0, 300); } catch(e){}
+  return { status: res.status, ok: res.ok, body };
+}
+
+function explain(status, body, tabla){
+  if (status === 200) return ['ok', `Tabla "${tabla}" accesible`, body || 'sin filas'];
+  if (status === 401 || status === 403) return ['err', `La clave no fue aceptada (${status})`, 'Revisa que sea la clave publicable completa y del proyecto correcto.'];
+  if (status === 404) return ['err', `La tabla "${tabla}" no existe (404)`, 'Ejecuta APLICAR-TODO.sql en el SQL Editor de Supabase.'];
+  if (status === 400) return ['warn', `Consulta rechazada (400) para "${tabla}"`, body];
+  return ['warn', `Respuesta inesperada (${status}) para "${tabla}"`, body];
+}
+
+$('#go').addEventListener('click', async () => {
+  const urlRaw = $('#url').value.trim().replace(/\/+$/, '');
+  const key = $('#key').value.trim();
+  out.innerHTML = '';
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(urlRaw)){
+    out.innerHTML = row('err', 'La URL no parece válida', 'Debe verse así: https://abcdefgh.supabase.co (sin barra final)');
+    return;
+  }
+  if (!key.startsWith('sb_publishable_') && !key.startsWith('eyJ')){
+    out.innerHTML = row('err', 'La clave no parece válida', 'Debe empezar por sb_publishable_ (o eyJ… si es una llave antigua).');
+    return;
+  }
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Probando…';
+
+  const pruebas = [
+    ['clientes',  'clientes?select=email&limit=1'],
+    ['productos', 'productos?select=id,nombre,precio,stock&limit=3'],
+    ['resenas',   'resenas?select=id,rating&limit=1'],
+    ['pedidos',   'pedidos?select=id,estado&limit=1']
+  ];
+  let html = '';
+  for (const [tabla, path] of pruebas){
+    try {
+      const r = await probe(urlRaw, key, path);
+      const [state, title, detail] = explain(r.status, r.body, tabla);
+      html += row(state, title, detail);
+    } catch (e){
+      html += row('err', `No se pudo conectar con ${tabla}`, e.message + ' — puede ser la URL, la red o CORS.');
+    }
+    out.innerHTML = html;
+  }
+
+  // prueba de escritura real (registro de prueba, se puede borrar)
+  try {
+    const email = 'prueba.diagnostico@viverociratremaria.org';
+    const res = await fetch(`${urlRaw}/rest/v1/clientes`, {
+      method: 'POST',
+      headers: { apikey: key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify([{ email, nombre: 'Prueba', apellido: 'Diagnóstico', telefono: '0000000', ciudad: 'Barcelona' }])
+    });
+    if (res.status === 201 || res.status === 204){
+      html += row('ok', 'Se puede registrar un cliente (INSERT)', 'Se creó el registro de prueba. Puedes borrarlo en Table Editor.');
+    } else if (res.status === 409){
+      html += row('ok', 'Ya existe el registro de prueba', 'El registro de prueba está en la tabla: el INSERT funciona.');
+    } else {
+      html += row('warn', `El registro no se pudo crear (${res.status})`, 'Revisa la política clientes_insert_anon.');
+    }
+  } catch (e){
+    html += row('err', 'Fallo al probar el registro', e.message);
+  }
+
+  out.innerHTML = html;
+  btn.disabled = false; btn.textContent = 'Probar de nuevo';
+});
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62ccecd7dc2303e',t:'MTc5NjA3MjcwMQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62ccecd7dc2303e',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
