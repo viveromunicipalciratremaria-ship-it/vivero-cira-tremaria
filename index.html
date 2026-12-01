@@ -986,6 +986,72 @@ img,svg,video,canvas{max-width:100%}
   .menu-btn{display:inline-grid}
 }
 
+
+/* ===== PANEL DE ADMINISTRACIÓN · acabado profesional ===== */
+html:has(body.admin-open){overflow:hidden}
+.admin-page{overflow-y:auto;overscroll-behavior:contain}
+.admin-page::-webkit-scrollbar{width:10px}
+.admin-page::-webkit-scrollbar-track{background:transparent}
+.admin-page::-webkit-scrollbar-thumb{background:#cdd8ce;border-radius:99px}
+.admin-page::-webkit-scrollbar-thumb:hover{background:#b6c4b8}
+
+.admin-page-top{background:linear-gradient(118deg,var(--brand) 0%,#073a1f 100%);color:#fff;border-bottom:0;
+  box-shadow:0 8px 26px rgba(8,45,26,.20);padding:13px 26px}
+.admin-page-brand{color:#fff}
+.admin-page-mark{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.26);border-radius:12px}
+.admin-page-title strong{font-family:var(--serif);font-size:16.5px;letter-spacing:.01em}
+.admin-page-title small{color:rgba(255,255,255,.66);font-size:10px;letter-spacing:.14em;text-transform:uppercase;margin-top:3px}
+.admin-page-actions .btn-outline{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.32);color:#fff;font-weight:600}
+.admin-page-actions .btn-outline:hover{background:#fff;color:var(--brand);border-color:#fff}
+
+.admin-page-inner{max-width:1180px;padding:32px 26px 80px}
+.admin-page .admin-head h2{font-family:var(--serif);font-size:clamp(1.6rem,2.6vw,2.1rem);letter-spacing:-.015em;margin:6px 0 10px}
+.admin-page .admin-head p{font-size:12.5px;color:var(--ink-soft);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.admin-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--surface);
+  border-radius:999px;padding:3px 11px;font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--ink-soft)}
+.admin-chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.55}
+.admin-chip.on{color:var(--success);border-color:#cfe3d6;background:#f2f9f4}
+.admin-chip.on::before{box-shadow:0 0 0 3px rgba(46,125,83,.14)}
+
+.admin-tabs{gap:4px;padding:22px 0 0;border-bottom:1px solid var(--line)}
+.admin-page .admin-tabs{padding:22px 0 0}
+.admin-tab{padding:11px 15px;border-radius:10px 10px 0 0;font-size:13.5px;
+  border-bottom:2px solid transparent;transition:color .15s,background .15s}
+.admin-tab:hover{color:var(--ink);background:rgba(10,90,48,.05)}
+.admin-tab.active{color:var(--brand);border-bottom-color:var(--brand);background:rgba(10,90,48,.06)}
+.admin-count{background:var(--surface-2);color:var(--ink-soft);font-weight:700;padding:1px 8px;border-radius:99px;border:0}
+.admin-tab.active .admin-count{background:rgba(10,90,48,.13);color:var(--brand)}
+
+.admin-stats{gap:12px;margin:20px 0 18px}
+.admin-stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;
+  box-shadow:0 1px 2px rgba(22,52,38,.04);transition:transform .15s,box-shadow .15s}
+.admin-stat:hover{transform:translateY(-2px);box-shadow:var(--shadow-sm)}
+.admin-stat span{font-size:10.5px;letter-spacing:.09em;font-weight:700}
+.admin-stat strong{display:block;margin-top:7px;font-family:var(--serif);font-size:1.5rem;line-height:1.1;letter-spacing:-.01em}
+
+.admin-order-card{border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 1px 2px rgba(22,52,38,.04);
+  transition:border-color .15s,box-shadow .15s}
+.admin-order-card:hover{border-color:#cfdcd2;box-shadow:var(--shadow-sm)}
+.admin-order-top{margin-bottom:0}
+.admin-order-top strong{font-size:15px;letter-spacing:.02em}
+.admin-order-date{font-size:11.5px}
+.admin-order-grid{gap:14px 20px;margin:14px 0;padding:14px 0;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line)}
+.admin-order-grid strong{font-size:12.8px}
+.admin-order-items{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin:0 0 12px}
+.admin-order-foot{border-top:0;padding-top:0}
+.admin-order-total strong{font-family:var(--serif);font-size:1.2rem}
+
+.admin-review-row{border-radius:14px;background:var(--surface);box-shadow:0 1px 2px rgba(22,52,38,.04)}
+.ventas-card{border-radius:16px;box-shadow:0 1px 2px rgba(22,52,38,.04)}
+.ventas-card h3{font-family:var(--serif);font-size:1.05rem;letter-spacing:-.01em}
+
+@media (max-width:620px){
+  .admin-page-top{padding:11px 14px}
+  .admin-page-inner{padding:20px 14px 64px}
+  .admin-tab{padding:10px 11px;font-size:12.5px}
+  .admin-stat strong{font-size:1.3rem}
+}
+
 /* ---------- pantalla de acceso (fuera del sitio) ---------- */
 .acceso{display:none}
 body.en-acceso{overflow:hidden;background:#073a1f}
@@ -2849,6 +2915,7 @@ function showAdminPage(){
   const page = $('#adminPage');
   if (page){ page.hidden = false; page.classList.add('open'); page.scrollTop = 0; }
   document.body.classList.add('admin-open');
+  document.documentElement.style.overflow = 'hidden';
   actualizarEntradaAdmin();
 }
 function actualizarEntradaAdmin(){
@@ -2861,6 +2928,7 @@ function closeAdminPage(){
   const page = $('#adminPage');
   if (page){ page.classList.remove('open'); page.hidden = true; }
   document.body.classList.remove('admin-open');
+  document.documentElement.style.overflow = '';
   actualizarEntradaAdmin();
   if (needsWelcome()) openWelcome(true);
 }
@@ -2879,7 +2947,7 @@ function renderAdmin(){
       <div>
         <div class="eyebrow"><span></span> Panel de administración</div>
         <h2>Gestión del vivero</h2>
-        <p>${esc(authEmail())} · ${state.cloudAdmin ? 'sesión activa' : 'sin conexión'}</p>
+        <p><span class="admin-chip ${state.cloudAdmin ? 'on' : ''}">${state.cloudAdmin ? 'Sesión activa' : 'Sin conexión'}</span> ${esc(authEmail())}</p>
       </div>
     </div>
     <div class="admin-tabs">
