@@ -1054,6 +1054,39 @@ html:has(body.admin-open){overflow:hidden}
 }
 
 
+
+/* ===== Cabecera del sitio en teléfonos ===== */
+.tb-corto{display:none}
+.nav-solo-movil{display:none}
+@media (max-width:1150px){
+  .nav-solo-movil{display:block}
+}
+@media (max-width:620px){
+  .topbar .container{padding:7px 16px;width:100%}
+  .topbar-left{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10.5px;gap:6px;display:flex;align-items:center;min-width:0}
+  .topbar-left svg{flex:none;width:13px;height:13px}
+  .tb-largo{display:none}
+  .tb-corto{display:inline;overflow:hidden;text-overflow:ellipsis}
+  .nav-inner{gap:8px;min-height:64px}
+  .brand{gap:8px;min-width:0;flex:1 1 auto;overflow:hidden}
+  .brand-mark{width:46px;height:46px;padding:2px;border-radius:13px}
+  .brand-text{min-width:0;overflow:hidden}
+  .brand-text strong{display:block;font-size:13.5px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
+  .brand-text small{display:block;font-size:8.5px;letter-spacing:.13em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nav-actions{gap:6px;flex:none}
+  .orders-btn{display:none}
+  #accountBtn{display:none!important}
+  .cart-btn{padding:0 11px;height:38px;gap:6px}
+  .cart-btn .cart-badge{display:grid}
+  .cart-btn span:first-of-type{display:none}
+  .nav-actions .icon-btn{width:36px;height:36px;border-radius:11px}
+  .menu-btn{width:38px;height:38px}
+}
+@media (max-width:380px){
+  .brand-text small{font-size:8px;letter-spacing:.08em}
+  .brand-text strong{font-size:12.5px}
+}
+
 /* ===== Panel en teléfonos: menos apretado ===== */
 .lbl-corto{display:none}
 @media (max-width:620px){
@@ -1181,7 +1214,7 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
   <div class="container topbar-inner">
     <span class="topbar-left">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>
-      Envíos en Barcelona, Puerto La Cruz y Lechería · Retiro sin costo
+      <span class="tb-largo">Envíos en Barcelona, Puerto La Cruz y Lechería · Retiro sin costo</span><span class="tb-corto">Envíos a domicilio · Retiro sin costo</span>
     </span>
   </div>
 </div>
@@ -1200,6 +1233,8 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
       <a href="#cuidados">Cuidados</a>
       <a href="#resenas">Reseñas</a>
       <a href="#contacto">Contacto</a>
+      <a href="#" class="nav-solo-movil" data-action="open-orders">Mis pedidos</a>
+      <a href="#" class="nav-solo-movil" data-action="open-account">Mi cuenta</a>
       <a href="#admin" class="nav-admin" data-action="open-admin" id="adminNavLink" hidden>Administración</a>
       <a href="#" class="nav-salir" data-action="admin-salir-tienda" id="adminSalirBtn" hidden>Cerrar sesión</a>
     </nav>
