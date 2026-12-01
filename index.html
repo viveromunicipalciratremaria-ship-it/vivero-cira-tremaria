@@ -1128,6 +1128,20 @@ html:has(body.admin-open){overflow:hidden}
   .inv-toolbar input, .admin-page input[type=search]{font-size:15px}
 }
 
+
+/* ===== pantalla de carga (sin parpadeos al refrescar) ===== */
+#arranque{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(158deg,var(--brand) 0%,#073a1f 84%);color:#fff;transition:opacity .28s ease}
+#arranque.saliendo{opacity:0;pointer-events:none}
+.arranque-caja{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:20px}
+.arranque-logo{width:72px;height:72px;border-radius:22px;display:grid;place-items:center;margin-bottom:12px;
+  background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.24);color:var(--lime);
+  animation:respirar 1.8s ease-in-out infinite}
+.arranque-caja strong{font-family:var(--serif);font-size:clamp(1.3rem,4vw,1.7rem);letter-spacing:.01em}
+.arranque-caja small{font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:rgba(255,255,255,.66)}
+@keyframes respirar{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.06);opacity:1}}
+@media (prefers-reduced-motion:reduce){.arranque-logo{animation:none}}
+
 /* ---------- pantalla de acceso (fuera del sitio) ---------- */
 .acceso{display:none}
 body.en-acceso{overflow:hidden;background:#073a1f}
@@ -1175,6 +1189,17 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
 </style>
 </head>
 <body>
+
+<div id="arranque" aria-hidden="true">
+  <div class="arranque-caja">
+    <span class="arranque-logo">
+      <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-6.5"/><path d="M12 14.5c0-4 2.8-7.2 7.2-7.2 0 4-2.8 7.2-7.2 7.2Z"/><path d="M12 14.5c0-3.3-2.3-5.9-6-5.9.3 3.3 2.6 5.9 6 5.9Z"/></svg>
+    </span>
+    <strong>Vivero Municipal</strong>
+    <small>Cira Tremaria</small>
+  </div>
+</div>
+<script>setTimeout(function(){var a=document.getElementById('arranque');if(a){a.classList.add('saliendo');setTimeout(function(){a.remove()},300)}},4000)</script>
 
 <section class="acceso" id="pantallaAcceso" aria-label="Acceso al vivero">
   <div class="acceso-card">
@@ -1425,7 +1450,7 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
         </div>
       </div>
       <div class="faq-list">
-        <details open><summary>¿Cómo realizo el pago de mi pedido?<span>+</span></summary><p>Puedes pagar con Pago Móvil, transferencia o en efectivo al retirar en el vivero. Los precios están expresados en dólares de referencia; el equivalente en bolívares se calcula al momento de confirmar.</p></details>
+        <details><summary>¿Cómo realizo el pago de mi pedido?<span>+</span></summary><p>Puedes pagar con Pago Móvil, transferencia o en efectivo al retirar en el vivero. Los precios están expresados en dólares de referencia; el equivalente en bolívares se calcula al momento de confirmar.</p></details>
         <details><summary>¿Hacen envíos a domicilio?<span>+</span></summary><p>Sí, realizamos entregas en Barcelona, Puerto La Cruz y Lechería. También puedes retirar tu pedido sin costo en nuestras instalaciones. El costo de envío se calcula automáticamente en el resumen de compra.</p></details>
         <details><summary>¿Qué pasa si mi planta llega en mal estado?<span>+</span></summary><p>Revisamos cada ejemplar antes de despacharlo. Si aun así presentara algún problema, escríbenos el mismo día por WhatsApp con una foto y gestionamos el cambio sin costo.</p></details>
         <details><summary>¿Las plantas incluyen instrucciones de cuidado?<span>+</span></summary><p>Sí. En la ficha de cada producto verás luz, riego, dificultad y tamaño aproximado. Además, al entregar el pedido te enviamos una guía breve de acclimatación.</p></details>
@@ -3026,9 +3051,16 @@ function showAdminPage(){
   if (needsWelcome()) closeOverlaysSilent();
   const page = $('#adminPage');
   if (page){ page.hidden = false; page.classList.add('open'); page.scrollTop = 0; }
+  LS.set('vista', 'admin');
   document.body.classList.add('admin-open');
   document.documentElement.style.overflow = 'hidden';
   actualizarEntradaAdmin();
+}
+function quitarArranque(){
+  const arranque = $('#arranque');
+  if (!arranque) return;
+  arranque.classList.add('saliendo');
+  setTimeout(() => arranque.remove(), 300);
 }
 function actualizarEntradaAdmin(){
   const on = isAdmin();
@@ -3039,6 +3071,7 @@ function actualizarEntradaAdmin(){
 function closeAdminPage(){
   const page = $('#adminPage');
   if (page){ page.classList.remove('open'); page.hidden = true; }
+  LS.set('vista', 'sitio');
   document.body.classList.remove('admin-open');
   document.documentElement.style.overflow = '';
   actualizarEntradaAdmin();
@@ -4790,7 +4823,13 @@ cargarResenas();
 renderAccount();
 actualizarEntradaAdmin();
 applySessionToCheckout();
-if (needsWelcome()) openWelcome(true);
+/* al refrescar, se vuelve exactamente a donde estaba el usuario */
+if (LS.get('vista') === 'admin' && isAdmin()){
+  openAdmin().catch(() => {}).finally(() => quitarArranque());
+} else {
+  if (needsWelcome()) openWelcome(true);
+  quitarArranque();
+}
 if (currentUser() && currentUser().email) sincronizarPedidosCliente().catch(() => {});
 initCarousel();
 if ('IntersectionObserver' in window){
