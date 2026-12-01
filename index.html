@@ -2588,7 +2588,16 @@ function backStep(){
   if (state.checkoutStep === 2){ readPaymentForm(); state.checkoutStep = 1; renderCheckout(); }
   else if (state.checkoutStep === 3){ state.checkoutStep = 2; renderCheckout(); }
 }
-function newOrderId(){ return `VMCT-${new Date().getFullYear()}-${String(state.orders.length + 1).padStart(4,'0')}`; }
+function newOrderId(){
+  const anio = new Date().getFullYear();
+  const usados = [...state.orders, ...(state.cloudOrders || [])]
+    .map(o => String(o.id || ''))
+    .filter(id => id.startsWith(`VMCT-${anio}-`))
+    .map(id => parseInt(id.slice(-4), 10))
+    .filter(n => Number.isFinite(n));
+  const siguiente = (usados.length ? Math.max(...usados) : 0) + 1;
+  return `VMCT-${anio}-${String(siguiente).padStart(4,'0')}`;
+}
 async function placeOrder(){
   const terms = $('#termsCheck');
   if (!terms || !terms.checked){ toast('Debes aceptar la confirmación del pedido.'); return; }
@@ -2779,15 +2788,40 @@ function ocultarPedido(id){
     }
   });
 }
-async function openOrders(){
-  let orders = myOrders().filter(o => !(state.pedidosOcultos || []).includes(o.id));
-  if (supaReady() && currentUser() && currentUser().email){
-    const nube = await fetchMisPedidos();
-    if (nube && nube.length){
-      const ids = new Set(nube.map(o => o.id));
-      orders = nube.concat(orders.filter(o => !ids.has(o.id)));
-    }
+function emailDePedido(o){
+  return String((o && (o.userEmail || (o.customer && o.customer.email))) || '').toLowerCase();
+}
+/* Trae los pedidos del cliente desde la nube y limpia el historial local:
+   si el vivero borró un pedido, desaparece también de este dispositivo. */
+async function sincronizarPedidosCliente(){
+  const u = currentUser();
+  if (!supaReady() || !u || !u.email) return null;
+  const nube = await fetchMisPedidos();
+  if (!Array.isArray(nube)) return null;
+  const correo = String(u.email).toLowerCase();
+  const idsNube = new Set(nube.map(o => o.id));
+  const antes = state.orders.length;
+  const vigentes = state.orders.filter(o => {
+    if (emailDePedido(o) !== correo) return true;      // pedidos de otra persona: no se tocan
+    if (!o.cloud) return true;                          // nunca llegó a la nube: se conserva
+    return idsNube.has(o.id);                           // si ya no existe allá, se elimina aquí
+  });
+  const idsLocales = new Set(vigentes.map(o => o.id));
+  nube.forEach(o => { if (!idsLocales.has(o.id)) vigentes.unshift(o); });
+  if (vigentes.length !== antes || nube.some(o => !idsLocales.has(o.id))){
+    state.orders = vigentes;
+    persist();
+    updateCounts();
   }
+  return nube;
+}
+async function openOrders(){
+  const nube = await sincronizarPedidosCliente();
+  let orders = myOrders().filter(o => !(state.pedidosOcultos || []).includes(o.id));
+  orders = orders.map(o => {
+    const enNube = Array.isArray(nube) ? nube.find(n => n.id === o.id) : null;
+    return enNube ? { ...o, status: enNube.status, total: enNube.total } : o;
+  });
   $('#ordersBody').innerHTML = `${closeBtn}
     <div class="orders-head">
       <div>
@@ -2995,7 +3029,12 @@ function refreshAdminTab(){
   const b = $('#adminTabBody');
   if (b) b.innerHTML = adminTabHTML();
 }
-function adminOrderSource(){ return state.cloudAdmin ? state.cloudOrders : state.orders; }
+function adminOrderSource(){
+  if (state.cloudAdmin) return state.cloudOrders;
+  /* Si está configurada la nube pero no se pudo conectar, no mostramos
+     el historial local: podría incluir pedidos ya borrados en la base. */
+  return supaReady() ? [] : state.orders;
+}
 function adminReviewSource(){ return state.cloudAdmin ? state.cloudReviews : state.reviews; }
 function adminOrdersHTML(){
   const f = state.adminOrderFilter;
@@ -4377,6 +4416,10 @@ async function borrarPedidoDirecto(id, devolverStock){
   });
 }
 function eliminarPedido(id){
+  if (supaReady() && !state.cloudAdmin){
+    toast('Vuelve a iniciar sesión como administrador para eliminar pedidos.');
+    return;
+  }
   askConfirm({
     title: 'Eliminar pedido',
     message: `Se eliminará el pedido <strong>${esc(id)}</strong> de forma permanente, con su detalle e historial. Esta acción no se puede deshacer.`,
@@ -4394,7 +4437,14 @@ function eliminarPedido(id){
           if (!sinFuncion) throw errRpc;
           await borrarPedidoDirecto(id, devolverStock);
         }
+        if (state.cloudAdmin){
+          const quedo = await supaAdmin(`pedidos?select=id&id=eq.${encodeURIComponent(id)}`);
+          if (Array.isArray(quedo) && quedo.length) throw new Error('el pedido sigue en la base de datos');
+        }
         state.cloudOrders = state.cloudOrders.filter(o => o.id !== id);
+        state.orders = state.orders.filter(o => o.id !== id);
+        persist();
+        updateCounts();
         toast(devolverStock ? 'Pedido eliminado y stock devuelto' : 'Pedido eliminado');
         cargarCatalogo();
         refreshAdminTab();
@@ -4663,6 +4713,7 @@ renderAccount();
 actualizarEntradaAdmin();
 applySessionToCheckout();
 if (needsWelcome()) openWelcome(true);
+if (currentUser() && currentUser().email) sincronizarPedidosCliente().catch(() => {});
 initCarousel();
 if ('IntersectionObserver' in window){
   const io = new IntersectionObserver(entries => entries.forEach(en => { if (en.isIntersecting){ en.target.classList.add('in'); io.unobserve(en.target); } }), { threshold:.15 });
