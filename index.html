@@ -2822,15 +2822,394 @@ function receiptText(order){
     '====================================================='
   ].filter(x => x !== null).join('\n');
 }
-function downloadReceipt(order){
+/* ===== Comprobante de venta en PDF (generado en el navegador, sin librerías) ===== */
+const PDF_W = 595.28, PDF_H = 841.89, PDF_M = 46, PDF_CW = PDF_W - PDF_M * 2;
+const PDF_ANCHOS = {
+  normal: [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584],
+  negrita: [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584]
+};
+const PDF_BASE = { 'á':'a','é':'e','í':'i','ó':'o','ú':'u','ü':'u','ñ':'n','Á':'A','É':'E','Í':'I','Ó':'O','Ú':'U','Ü':'U','Ñ':'N','º':'o','ª':'a','°':'o','¿':'?','¡':'!' };
+
+function pdfLimpiar(t){
+  return String(t === null || t === undefined ? '' : t)
+    .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, '-').replace(/\u2026/g, '...')
+    .replace(/\u00a0/g, ' ').replace(/[^\x20-\xFF]/g, '');
+}
+let PDF_CTX = null;
+function pdfAncho(t, size, negrita){
+  const limpio = pdfLimpiar(t);
+  try {
+    if (!PDF_CTX) PDF_CTX = document.createElement('canvas').getContext('2d');
+    PDF_CTX.font = `${negrita ? 'bold ' : ''}${size}px Helvetica, Arial, sans-serif`;
+    const medido = PDF_CTX.measureText(limpio).width;
+    if (medido > 0) return medido;
+  } catch (e){ /* sin canvas: se usa la tabla de respaldo */ }
+  const tabla = negrita ? PDF_ANCHOS.negrita : PDF_ANCHOS.normal;
+  let total = 0;
+  const s = limpio;
+  for (let i = 0; i < s.length; i++){
+    const ch = s[i], code = ch.charCodeAt(0);
+    let w;
+    if (code >= 32 && code <= 126) w = tabla[code - 32];
+    else {
+      const base = PDF_BASE[ch];
+      const c2 = base ? base.charCodeAt(0) : 0;
+      w = (c2 >= 32 && c2 <= 126) ? tabla[c2 - 32] : 500;
+    }
+    total += w;
+  }
+  return total * size / 1000;
+}
+const PDF_FACTOR = 0.965;   /* margen de seguridad frente a la métrica real de la fuente */
+function pdfRecortar(t, size, negrita, max){
+  const s = pdfLimpiar(t);
+  if (max) max = max * PDF_FACTOR;
+  if (!max || pdfAncho(s, size, negrita) <= max) return s;
+  let out = '';
+  for (let i = 0; i < s.length; i++){
+    const prueba = out + s[i] + '...';
+    if (pdfAncho(prueba, size, negrita) > max) break;
+    out += s[i];
+  }
+  return out.replace(/\s+$/, '') + '...';
+}
+function pdfEnvolver(t, size, negrita, max){
+  max = max * PDF_FACTOR;
+  const palabras = pdfLimpiar(t).split(/\s+/).filter(Boolean);
+  const lineas = [];
+  let actual = '';
+  palabras.forEach(p => {
+    const prueba = actual ? actual + ' ' + p : p;
+    if (pdfAncho(prueba, size, negrita) <= max || !actual) actual = prueba;
+    else { lineas.push(actual); actual = p; }
+  });
+  if (actual) lineas.push(actual);
+  return lineas.length ? lineas : [''];
+}
+function pdfEscapar(t){
+  return String(t).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+function colorEstado(estado){
+  const e = String(estado || '').toLowerCase();
+  if (e.indexOf('cancel') === 0) return [0.72, 0.20, 0.18];
+  if (e.indexOf('confirm') === 0) return [0.039, 0.353, 0.188];
+  if (e.indexOf('entreg') === 0) return [0.039, 0.353, 0.188];
+  return [0.62, 0.44, 0.10];
+}
+async function comprobantePDFBytes(order){
+  const VERDE = [0.039, 0.353, 0.188], VERDE_OSC = [0.024, 0.196, 0.121], ORO = [0.847, 0.698, 0.42];
+  const TINTA = [0.094, 0.208, 0.165], GRIS = [0.404, 0.463, 0.435], SUAVE = [0.961, 0.973, 0.961];
+  const LINEA = [0.878, 0.906, 0.882], BLANCO = [1, 1, 1];
+  const d = order.customer || {};
+  const fecha = fechaHoraVivero(order.date).replace(/\s*a\.\s*m\.|\s*p\.\s*m\./gi, '').replace(',', ' ·');
+
+  const paginas = [];
+  let ops = null, y = 0;
+
+  const col = c => c.map(v => v.toFixed(3)).join(' ');
+  const rect = (x, yTop, w, h, c) => ops.push(`${col(c)} rg ${x.toFixed(2)} ${(PDF_H - yTop - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+  const linea = (x1, y1, x2, y2, c, wd) => ops.push(`${col(c)} RG ${wd} w ${x1.toFixed(2)} ${(PDF_H - y1).toFixed(2)} m ${x2.toFixed(2)} ${(PDF_H - y2).toFixed(2)} l S`);
+  const texto = (x, base, t, o) => {
+    o = o || {};
+    const size = o.size || 9.5, negrita = !!o.bold, c = o.c || TINTA;
+    const str = o.max ? pdfRecortar(t, size, negrita, o.max) : pdfLimpiar(t);
+    const w = pdfAncho(str, size, negrita);
+    let x0 = x;
+    if (o.align === 'right') x0 = x - w;
+    else if (o.align === 'center') x0 = x - w / 2;
+    const tc = o.tc ? ` ${o.tc} Tc` : '';
+    ops.push(`BT /${negrita ? 'F2' : 'F1'} ${size} Tf ${col(c)} rg${tc} 1 0 0 1 ${x0.toFixed(2)} ${(PDF_H - base).toFixed(2)} Tm (${pdfEscapar(str)}) Tj ET`);
+  };
+  const parrafo = (x, base, t, ancho, o) => {
+    o = o || {};
+    const size = o.size || 9.5, lh = o.lh || size + 3.4;
+    const lineas = pdfEnvolver(t, size, !!o.bold, ancho);
+    lineas.forEach((l, i) => texto(x, base + i * lh, l, { size, bold: o.bold, c: o.c }));
+    return lineas.length;
+  };
+
+  /* ---- cabecera ---- */
+  function cabecera(primera, numero){
+    if (primera){
+      rect(0, 0, PDF_W, 92, VERDE);
+      rect(0, 92, PDF_W, 3, ORO);
+      if (LOGO_PDF) ops.push(`q 46 0 0 46 ${(PDF_M + 2).toFixed(2)} ${(PDF_H - 70).toFixed(2)} cm /Im1 Do Q`);
+      const x0 = PDF_M + (LOGO_PDF ? 58 : 0);
+      texto(x0, 44, 'Vivero Municipal Cira Tremaria', { size: 16.5, bold: true, c: BLANCO });
+      texto(x0, 60, 'Sector La Aduana, Barcelona, estado Anzoátegui  ·  +58 414-7928053', { size: 8.4, c: [0.80, 0.88, 0.83] });
+      texto(x0, 73, 'Lunes a viernes  ·  8:00 a.m. - 3:00 p.m.', { size: 8.4, c: [0.80, 0.88, 0.83] });
+      texto(PDF_W - PDF_M, 34, 'COMPROBANTE DE PEDIDO', { size: 7.6, bold: true, c: ORO, align: 'right', tc: 1.1 });
+      texto(PDF_W - PDF_M, 56, order.id, { size: 15, bold: true, c: BLANCO, align: 'right' });
+      texto(PDF_W - PDF_M, 72, 'Documento sin valor fiscal', { size: 8, c: [0.80, 0.88, 0.83], align: 'right' });
+      y = 128;
+    } else {
+      rect(0, 0, PDF_W, 54, VERDE);
+      rect(0, 54, PDF_W, 2, ORO);
+      if (LOGO_PDF) ops.push(`q 26 0 0 26 ${(PDF_M).toFixed(2)} ${(PDF_H - 40).toFixed(2)} cm /Im1 Do Q`);
+      const x0 = PDF_M + (LOGO_PDF ? 34 : 0);
+      texto(x0, 26, 'Vivero Municipal Cira Tremaria', { size: 11, bold: true, c: BLANCO });
+      texto(PDF_W - PDF_M, 26, `Comprobante ${order.id} (continuación)`, { size: 8.4, c: [0.80, 0.88, 0.83], align: 'right' });
+      y = 82;
+    }
+  }
+  function nuevaPagina(){ ops = []; paginas.push(ops); cabecera(false); }
+
+  /* ---- 1) ficha resumen ---- */
+  function ficha(){
+    const datos = [
+      ['PEDIDO', order.id],
+      ['FECHA Y HORA', fecha],
+      ['ESTADO', order.status || 'Pendiente']
+    ];
+    const hueco = 10, bw = (PDF_CW - hueco * 2) / 3, bh = 46;
+    datos.forEach((it, i) => {
+      const x = PDF_M + i * (bw + hueco);
+      rect(x, y, bw, bh, SUAVE);
+      texto(x + 11, y + 16, it[0], { size: 6.8, bold: true, c: GRIS, tc: 0.7 });
+      const colorValor = it[0] === 'ESTADO' ? colorEstado(it[1]) : TINTA;
+      texto(x + 11, y + 33, pdfRecortar(it[1], 10, true, bw - 22), { size: 10, bold: true, c: colorValor });
+    });
+    y += bh;
+  }
+
+  /* ---- 2) columnas cliente / entrega ---- */
+  function columnas(){
+    const anchoIzq = 268, xDer = PDF_M + 292, anchoDer = PDF_CW - 292;
+    const filasIzq = [
+      ['NOMBRE', d.nombre || '-'],
+      ['TELÉFONO', d.telefono || '-'],
+      ['CORREO', d.email || '-']
+    ];
+    const filasDer = [
+      ['ENTREGA', ({ retiro: 'Retiro en el vivero', local: 'Envío por distancia' })[d.delivery] || 'Envío por distancia'],
+      [d.delivery === 'retiro' ? 'LUGAR' : 'DIRECCIÓN', d.delivery === 'retiro' ? 'Sector La Aduana, Barcelona (oficina del vivero)' : ((d.direccion || '-') + (d.referencia ? ' (' + d.referencia + ')' : ''))]
+    ];
+    if (d.delivery !== 'retiro' && d.distanceKm !== null && d.distanceKm !== undefined){
+      filasDer.push(['DISTANCIA', `${Number(d.distanceKm).toFixed(1)} km por carretera`]);
+    }
+    if (d.delivery !== 'retiro' && d.mapUrl) filasDer.push(['UBICACIÓN', d.mapUrl]);
+
+    const arranque = y + 18;
+    texto(PDF_M, y + 6, 'DATOS DEL CLIENTE', { size: 7.4, bold: true, c: VERDE, tc: 0.9 });
+    linea(PDF_M, y + 11, PDF_M + anchoIzq, y + 11, LINEA, 0.8);
+    texto(xDer, y + 6, 'DATOS DE ENTREGA', { size: 7.4, bold: true, c: VERDE, tc: 0.9 });
+    linea(xDer, y + 11, xDer + anchoDer, y + 11, LINEA, 0.8);
+
+    let yi = arranque;
+    filasIzq.forEach(f => {
+      texto(PDF_M, yi, f[0], { size: 6.8, bold: true, c: GRIS, tc: 0.5 });
+      const n = parrafo(PDF_M, yi + 12, f[1], anchoIzq, { size: 9.4 });
+      yi += 12 + n * 12.4 + 8;
+    });
+    let yd = arranque;
+    filasDer.forEach(f => {
+      texto(xDer, yd, f[0], { size: 6.8, bold: true, c: GRIS, tc: 0.5 });
+      const n = parrafo(xDer, yd + 12, f[1], anchoDer, { size: 9.4, c: f[0] === 'UBICACIÓN' ? [0.2, 0.45, 0.3] : TINTA });
+      yd += 12 + n * 12.4 + 8;
+    });
+    y = Math.max(yi, yd) + 6;
+  }
+
+  /* ---- 3) tabla de productos ---- */
+  const COL = { num: PDF_M + 12, desc: PDF_M + 38, cant: PDF_M + 352, unit: PDF_M + 438, imp: PDF_M + PDF_CW - 12 };
+  const ANCHO_DESC = COL.cant - COL.desc - 34;
+  function cabTabla(){
+    rect(PDF_M, y, PDF_CW, 22, VERDE);
+    texto(COL.num, y + 14.5, 'Nº', { size: 7, bold: true, c: BLANCO, tc: 0.4 });
+    texto(COL.desc, y + 14.5, 'DESCRIPCIÓN', { size: 7, bold: true, c: BLANCO, tc: 0.6 });
+    texto(COL.cant, y + 14.5, 'CANT.', { size: 7, bold: true, c: BLANCO, align: 'right', tc: 0.4 });
+    texto(COL.unit, y + 14.5, 'P. UNIT.', { size: 7, bold: true, c: BLANCO, align: 'right', tc: 0.4 });
+    texto(COL.imp, y + 14.5, 'IMPORTE', { size: 7, bold: true, c: BLANCO, align: 'right', tc: 0.4 });
+    y += 22;
+  }
+  function tabla(items){
+    texto(PDF_M, y + 6, 'DETALLE DEL PEDIDO', { size: 7.4, bold: true, c: VERDE, tc: 0.9 });
+    y += 14;
+    cabTabla();
+    items.forEach((it, i) => {
+      if (y + 24 > 742){ nuevaPagina(); texto(PDF_M, y + 6, 'DETALLE DEL PEDIDO (continuación)', { size: 7.4, bold: true, c: VERDE, tc: 0.9 }); y += 14; cabTabla(); }
+      if (i % 2 === 1) rect(PDF_M, y, PDF_CW, 24, SUAVE);
+      texto(COL.num, y + 15.5, String(i + 1), { size: 8.6, c: GRIS });
+      texto(COL.desc, y + 15.5, it.name || 'Planta', { size: 9.4, max: ANCHO_DESC });
+      texto(COL.cant, y + 15.5, String(it.qty), { size: 9.4, align: 'right', c: TINTA });
+      texto(COL.unit, y + 15.5, money(it.price), { size: 9.4, align: 'right', c: GRIS });
+      texto(COL.imp, y + 15.5, money(it.price * it.qty), { size: 9.4, bold: true, align: 'right', c: TINTA });
+      linea(PDF_M, y + 24, PDF_M + PDF_CW, y + 24, LINEA, 0.7);
+      y += 24;
+    });
+  }
+
+  /* ---- 4) totales + notas ---- */
+  function cierre(){
+    const totalPlantas = (order.items || []).reduce((a, i) => a + (Number(i.qty) || 0), 0);
+    const anchoCaja = 224, xCaja = PDF_M + PDF_CW - anchoCaja;
+    const filas = [
+      ['Subtotal', money(order.subtotal)],
+      order.discount ? [`Descuento (${order.coupon || 'cupón'})`, '-' + money(order.discount)] : null,
+      ['Envío', order.shipping ? money(order.shipping) : 'Gratis']
+    ].filter(Boolean);
+
+    const altoCaja = filas.length * 17 + 46;
+    const altoNotas = d.notas ? 22 + pdfEnvolver(d.notas, 9, false, PDF_CW - 250).length * 12.4 : 0;
+    if (y + Math.max(altoCaja, altoNotas) + 30 > 742) nuevaPagina();
+    texto(PDF_M, y + 13, `${(order.items || []).length} ${(order.items || []).length === 1 ? 'producto' : 'productos'}  ·  ${totalPlantas} ${totalPlantas === 1 ? 'planta' : 'plantas'}`, { size: 8.4, c: GRIS });
+    y += 30;
+
+    let yc = y;
+    filas.forEach(f => {
+      texto(xCaja, yc + 11, f[0], { size: 9, c: GRIS });
+      texto(PDF_M + PDF_CW, yc + 11, f[1], { size: 9.4, align: 'right', c: TINTA });
+      yc += 17;
+    });
+    yc += 4;
+    linea(xCaja, yc, PDF_M + PDF_CW, yc, LINEA, 0.9);
+    yc += 8;
+    rect(xCaja, yc, anchoCaja, 36, VERDE);
+    texto(xCaja + 13, yc + 23, 'TOTAL', { size: 9.5, bold: true, c: BLANCO, tc: 0.8 });
+    texto(xCaja + anchoCaja - 13, yc + 24, money(order.total), { size: 14, bold: true, c: ORO, align: 'right' });
+    texto(xCaja + 13, yc + 48, 'Monto de referencia en dólares', { size: 7.2, c: GRIS });
+
+    if (d.notas){
+      const ancho = xCaja - PDF_M - 26;
+      texto(PDF_M, y + 11, 'NOTAS DEL CLIENTE', { size: 6.8, bold: true, c: GRIS, tc: 0.5 });
+      parrafo(PDF_M, y + 24, d.notas, ancho, { size: 9, c: TINTA });
+    }
+    y = Math.max(yc + 40, y + altoNotas + 10) + 8;
+
+    /* datos del pago */
+    const pago = paymentSummaryText(d);
+    if (pago){
+      if (y + 46 > 742) nuevaPagina();
+      rect(PDF_M, y, PDF_CW, 40, SUAVE);
+      texto(PDF_M + 12, y + 15, 'DATOS DEL PAGO', { size: 6.8, bold: true, c: GRIS, tc: 0.5 });
+      const n = parrafo(PDF_M + 12, y + 29, pago, PDF_CW - 24, { size: 8.8 });
+      y += 40 + (n > 1 ? (n - 1) * 12 : 0) + 8;
+    }
+  }
+
+  /* ---- 5) pie de cada pagina ---- */
+  function pies(){
+    const total = paginas.length;
+    paginas.forEach((p, i) => {
+      const guardado = ops; ops = p;
+      linea(PDF_M, 754, PDF_M + PDF_CW, 754, LINEA, 0.8);
+      texto(PDF_M, 766, 'Los precios en bolívares se confirman al momento del pago. Este documento no constituye factura fiscal.', { size: 7.2, c: GRIS, max: PDF_CW - 90 });
+      texto(PDF_M, 777, 'Vivero Municipal Cira Tremaria  ·  Sector La Aduana, Barcelona, Anzoátegui  ·  +58 414-7928053', { size: 7.2, c: GRIS, max: PDF_CW - 90 });
+      texto(PDF_M, 791, 'Gracias por cultivar con nosotros.', { size: 8.4, bold: true, c: VERDE });
+      texto(PDF_M + PDF_CW, 791, `Página ${i + 1} de ${total}`, { size: 7.2, c: GRIS, align: 'right' });
+      ops = guardado;
+    });
+  }
+
+  /* ---- construir ---- */
+  ops = []; paginas.push(ops);
+  cabecera(true);
+  ficha();
+  y += 14;
+  columnas();
+  y += 12;
+  tabla(order.items || []);
+  cierre();
+  pies();
+
+  /* ---- ensamblar el archivo ---- */
+  const numPaginas = paginas.length;
+  const idFuente = 3 + numPaginas * 2, idFuenteB = idFuente + 1, idImagen = idFuente + 2;
+  const partes = [];
+  const offsets = [];
+  let largo = 0;
+  const empujar = s => { partes.push(s); largo += s.length; };
+  const objeto = (num, cuerpo) => { offsets[num] = largo; empujar(`${num} 0 obj\n${cuerpo}\nendobj\n`); };
+
+  empujar('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const ids = paginas.map((_, i) => 3 + i * 2);
+  const recursos = `/Resources << /Font << /F1 ${idFuente} 0 R /F2 ${idFuenteB} 0 R >>${LOGO_PDF ? ` /XObject << /Im1 ${idImagen} 0 R >>` : ''} >>`;
+  objeto(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  objeto(2, `<< /Type /Pages /Kids [${ids.map(i => i + ' 0 R').join(' ')}] /Count ${numPaginas} >>`);
+  paginas.forEach((contenido, i) => {
+    const idPagina = 3 + i * 2, idContenido = idPagina + 1;
+    objeto(idPagina, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_W} ${PDF_H}] ${recursos} /Contents ${idContenido} 0 R >>`);
+    const flujo = contenido.join('\n');
+    objeto(idContenido, `<< /Length ${flujo.length} >>\nstream\n${flujo}\nendstream`);
+  });
+  objeto(idFuente, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  objeto(idFuenteB, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  if (LOGO_PDF){
+    const bin = atob(LOGO_PDF);
+    offsets[idImagen] = largo;
+    empujar(`${idImagen} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${LOGO_PDF_ANCHO} /Height ${LOGO_PDF_ALTO} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bin.length} >>\nstream\n${bin}\nendstream\nendobj\n`);
+  }
+  const inicioXref = largo;
+  const totalObjetos = idImagen;
+  let xref = `xref\n0 ${totalObjetos + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= totalObjetos; i++) xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  empujar(xref);
+  empujar(`trailer\n<< /Size ${totalObjetos + 1} /Root 1 0 R >>\nstartxref\n${inicioXref}\n%%EOF`);
+
+  const pdf = partes.join('');
+  const bytes = new Uint8Array(pdf.length);
+  for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xFF;
+  return bytes;
+}
+
+/* Logo en JPEG para incrustarlo en el PDF */
+let LOGO_PDF = null, LOGO_PDF_ANCHO = 0, LOGO_PDF_ALTO = 0;
+async function prepararLogoPDF(){
+  if (LOGO_PDF !== null) return LOGO_PDF;
+  try {
+    const img = document.querySelector('.brand-mark img') || document.querySelector('#accesoLogo');
+    const src = img && img.getAttribute('src');
+    if (!src) return (LOGO_PDF = '');
+    const el = new Image();
+    el.src = src;
+    if (el.decode) await el.decode();
+    const lado = 240;
+    const c = document.createElement('canvas');
+    c.width = lado; c.height = lado;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, lado, lado);
+    const s = Math.min(el.naturalWidth || lado, el.naturalHeight || lado);
+    g.drawImage(el, ((el.naturalWidth || s) - s) / 2, ((el.naturalHeight || s) - s) / 2, s, s, 0, 0, lado, lado);
+    const data = c.toDataURL('image/jpeg', 0.92).split(',')[1] || '';
+    LOGO_PDF_ANCHO = lado; LOGO_PDF_ALTO = lado;
+    LOGO_PDF = data;
+    return LOGO_PDF;
+  } catch (e){
+    console.warn('No se pudo preparar el logo para el PDF:', e);
+    LOGO_PDF = '';
+    return '';
+  }
+}
+function fechaHoraVivero(valor){
+  const d = valor instanceof Date ? valor : new Date(valor);
+  if (!valor || isNaN(d.getTime())) return String(valor || '').slice(0, 10);
+  return d.toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+async function downloadReceipt(order){
   if (!order) return;
-  const blob = new Blob([receiptText(order)], { type:'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = `pedido-${order.id}.txt`;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast('Comprobante descargado');
+  toast('Preparando el comprobante…');
+  try {
+    await prepararLogoPDF();
+    const bytes = await comprobantePDFBytes(order);
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `comprobante-${order.id}.pdf`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast('Comprobante PDF descargado');
+  } catch (e){
+    console.error('No se pudo generar el PDF, se descarga el comprobante de texto:', e);
+    const blob = new Blob([receiptText(order)], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `pedido-${order.id}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Comprobante descargado');
+  }
 }
 function renderConfirmation(){
   const o = state.lastOrder;
@@ -2855,7 +3234,7 @@ function renderConfirmation(){
       </div>
       <div class="confirm-actions">
         <a class="btn btn-primary" href="${waURL(waMessage(o))}" target="_blank" rel="noopener">Enviar pedido por WhatsApp ↗</a>
-        <button class="btn btn-outline" type="button" data-action="download-receipt" data-order="${esc(o.id)}">Descargar comprobante</button>
+        <button class="btn btn-outline" type="button" data-action="download-receipt" data-order="${esc(o.id)}">Descargar comprobante (PDF)</button>
         <a class="btn btn-outline" href="#catalogo" data-action="close-overlays">Seguir comprando</a>
       </div>
       <p class="confirm-note">Guarda tu número de pedido. Te contactaremos en breve para validar el pago y coordinar la entrega. No se procesa ningún pago en este sitio.</p>
@@ -2964,7 +3343,7 @@ async function openOrders(){
         ${o.status === 'Cancelado' ? '<p class="order-cancel-note">Este pedido fue cancelado. Si tienes dudas, escríbenos por WhatsApp.</p>' : ''}
         <div class="order-card-actions">
           <a class="btn btn-primary btn-sm" href="${waURL(waMessage(o))}" target="_blank" rel="noopener">Consultar por WhatsApp</a>
-          <button class="btn btn-outline btn-sm" type="button" data-action="download-receipt" data-order="${esc(o.id)}">Comprobante</button>
+          <button class="btn btn-outline btn-sm" type="button" data-action="download-receipt" data-order="${esc(o.id)}">Comprobante PDF</button>
           <button class="btn btn-outline btn-sm" type="button" data-action="hide-order" data-order="${esc(o.id)}">Quitar del historial</button>
         </div>
       </div>`;
@@ -3213,7 +3592,7 @@ function adminOrderCardHTML(o){
       </label>
       <div class="admin-order-actions">
         ${waPhone ? `<a class="btn btn-primary btn-sm" href="https://wa.me/${waPhone}?text=${waMsg}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-        <button class="btn btn-outline btn-sm" type="button" data-action="download-receipt" data-order="${esc(o.id)}">Comprobante</button>
+        <button class="btn btn-outline btn-sm" type="button" data-action="download-receipt" data-order="${esc(o.id)}">Comprobante PDF</button>
         <button class="btn btn-outline btn-sm btn-danger" type="button" data-action="delete-order" data-order="${esc(o.id)}">Eliminar</button>
       </div>
     </div>
