@@ -972,16 +972,16 @@ img,svg,video,canvas{max-width:100%}
 .acceso{display:none}
 body.en-acceso{overflow:hidden;background:#073a1f}
 body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
-body.en-acceso .acceso{
+.acceso.abierta{
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:clamp(18px,3vw,32px);
   position:fixed;inset:0;z-index:400;overflow-y:auto;
   padding:clamp(22px,4vw,56px);
   background:linear-gradient(158deg, var(--brand) 0%, #073a1f 84%);
 }
-body.en-acceso .acceso::before{content:"";position:fixed;right:-100px;bottom:-120px;width:min(46vw,390px);aspect-ratio:1;border-radius:50%;
+.acceso.abierta::before{content:"";position:fixed;right:-100px;bottom:-120px;width:min(46vw,390px);aspect-ratio:1;border-radius:50%;
   background:radial-gradient(circle at 32% 32%, rgba(166,217,37,.34), transparent 70%);pointer-events:none}
-body.en-acceso .acceso::after{content:"";position:fixed;left:-130px;top:-140px;width:min(42vw,350px);aspect-ratio:1;border-radius:50%;
+.acceso.abierta::after{content:"";position:fixed;left:-130px;top:-140px;width:min(42vw,350px);aspect-ratio:1;border-radius:50%;
   background:radial-gradient(circle, rgba(255,255,255,.12), transparent 70%);pointer-events:none}
 .acceso-top{position:relative;z-index:1;display:flex;align-items:center;gap:16px;
   background:none;border:0;border-radius:0;padding:0;margin:0 0 clamp(18px,2.4vw,26px)}
@@ -1007,7 +1007,7 @@ body.en-acceso .acceso::after{content:"";position:fixed;left:-130px;top:-140px;w
 .acceso-admin:hover,.acceso-admin:focus-visible{color:var(--brand)}
 .acceso-admin svg{opacity:.75}
 @media (max-width:600px){
-  body.en-acceso .acceso{justify-content:flex-start;padding:24px 16px 40px;gap:20px}
+  .acceso.abierta{justify-content:flex-start;padding:24px 16px 40px;gap:20px}
   .acceso-top{gap:12px;padding:0}
   .acceso-mark{width:78px;height:78px;border-radius:20px}
   .acceso-card{max-width:none;padding:20px 18px 24px}
@@ -1029,6 +1029,23 @@ body.en-acceso .acceso::after{content:"";position:fixed;left:-130px;top:-140px;w
     <button class="acceso-admin" type="button" data-action="acceso-admin">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
       Acceso administrativo
+    </button>
+  </div>
+</section>
+
+<section class="acceso" id="pantallaAdminAcceso" aria-label="Acceso administrador">
+  <div class="acceso-card">
+    <div class="acceso-top">
+      <span class="acceso-mark" aria-hidden="true">
+        <img id="adminAccesoLogo" alt="">
+        <svg class="acceso-mark-alt" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-6.5"/><path d="M12 14.5c0-4 2.8-7.2 7.2-7.2 0 4-2.8 7.2-7.2 7.2Z"/><path d="M12 14.5c0-3.3-2.3-5.9-6-5.9.3 3.3 2.6 5.9 6 5.9Z"/></svg>
+      </span>
+      <div class="acceso-brand-txt"><strong>Vivero Municipal</strong><small>Cira Tremaria</small></div>
+    </div>
+    <div id="adminAccesoBody"></div>
+    <button class="acceso-admin" type="button" data-action="admin-acceso-salir">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      Volver a la tienda
     </button>
   </div>
 </section>
@@ -2738,10 +2755,16 @@ function saveProductOverride(p){
 }
 function openAdminLogin(){
   const modoNube = supaReady();
-  $('#adminLogoutBtn').hidden = true;
-  $('#adminPageInner').innerHTML = `
-    <div class="admin-login admin-login-page">
-      <div class="admin-lock"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg></div>
+  const btnSalir = $('#adminLogoutBtn');
+  if (btnSalir) btnSalir.hidden = true;
+  const logo = $('#adminAccesoLogo');
+  const marca = document.querySelector('.brand-mark img');
+  if (logo && marca && marca.getAttribute('src')){
+    logo.setAttribute('src', marca.getAttribute('src'));
+    logo.classList.add('ok');
+  }
+  $('#adminAccesoBody').innerHTML = `
+    <div class="welcome">
       <h2>Acceso administrador</h2>
       <p>${modoNube ? 'Entra con el correo y la contraseña del vivero.' : 'Gestiona pedidos e inventario.'}</p>
       ${modoNube ? `
@@ -2752,13 +2775,16 @@ function openAdminLogin(){
       <button class="btn btn-primary btn-block" type="button" data-action="admin-login">Entrar al panel</button>
       <p class="drawer-note">Acceso exclusivo del personal del vivero.</p>
     </div>`;
-  setTimeout(() => { const f = $('#adminEmail') || null; if (f) f.focus(); }, 150);
+  const pantalla = $('#pantallaAdminAcceso');
+  if (pantalla){ pantalla.classList.add('abierta'); pantalla.scrollTop = 0; }
+  setTimeout(() => { const f = $('#adminEmail') || null; if (f) f.focus({ preventScroll: true }); }, 150);
 }
 async function doAdminLogin(){
   const errEl = $('#adminError');
   const showErr = m => { if (errEl){ errEl.textContent = m; errEl.classList.add('show'); } };
   if (!supaReady()){
     LS.set('admin', '1');
+    cerrarAccesoAdmin();
     toast('Bienvenido, administrador');
     openAdmin();
     return;
@@ -2772,6 +2798,7 @@ async function doAdminLogin(){
     await adminSignIn(email, pass);
     await cargarAdminNube();
     LS.set('admin', '1');
+    cerrarAccesoAdmin();
     toast('Bienvenido, administrador');
     openAdmin();
   } catch (e){
@@ -2797,6 +2824,7 @@ async function openAdmin(){
   renderAdmin();
 }
 function showAdminPage(){
+  cerrarAccesoAdmin();
   if (needsWelcome()) closeOverlaysSilent();
   const page = $('#adminPage');
   if (page){ page.hidden = false; page.classList.add('open'); page.scrollTop = 0; }
@@ -3430,6 +3458,7 @@ function openWelcome(force){
 }
 /* La puerta del vivero es una pantalla propia: el sitio queda oculto mientras está abierta. */
 function abrirAcceso(){
+  $('#pantallaAdminAcceso')?.classList.remove('abierta');
   const logoPuerta = $('#accesoLogo');
   const logoMarca = document.querySelector('.brand-mark img');
   if (logoPuerta && logoMarca && logoMarca.getAttribute('src')){
@@ -3440,6 +3469,7 @@ function abrirAcceso(){
     if (logoPuerta.complete && logoPuerta.naturalWidth > 0) logoPuerta.classList.add('ok');
   }
   document.body.classList.add('en-acceso');
+  $('#pantallaAcceso')?.classList.add('abierta');
   const vista = $('#pantallaAcceso');
   if (vista) vista.scrollTop = 0;
   window.scrollTo(0, 0);
@@ -3451,14 +3481,18 @@ function abrirAcceso(){
 }
 function cerrarAcceso(){
   document.body.classList.remove('en-acceso');
+  $('#pantallaAcceso')?.classList.remove('abierta');
   closeOverlaysSilent();
 }
 /* El acceso al panel de administración solo existe en la pantalla de acceso. */
 function abrirAccesoAdmin(){
   document.body.classList.remove('en-acceso');
+  $('#pantallaAcceso')?.classList.remove('abierta');
   closeOverlaysSilent();   // sin volver a abrir la puerta
-  $('#pantallaAcceso').scrollTop = 0;
-  openAdmin();
+  if (authToken()) openAdmin(); else openAdminLogin();
+}
+function cerrarAccesoAdmin(){
+  $('#pantallaAdminAcceso')?.classList.remove('abierta');
 }
 function renderWelcome(){
   const step = state.welcomeStep;
@@ -4377,6 +4411,7 @@ document.addEventListener('click', e => {
     case 'close-overlays': closeOverlays(); break;
     case 'acceso-continuar': cerrarAcceso(); break;
     case 'acceso-admin': abrirAccesoAdmin(); break;
+    case 'admin-acceso-salir': cerrarAccesoAdmin(); if (needsWelcome()) openWelcome(true); else { window.scrollTo(0, 0); } break;
     case 'toggle-menu': {
       const nav = $('#mainNav'); const open = nav.classList.toggle('open');
       el.setAttribute('aria-expanded', String(open)); break;
@@ -4409,7 +4444,14 @@ document.addEventListener('click', e => {
     case 'welcome-guest': welcomeGuest(); break;
     case 'checkout-edit-data': state.editCheckoutData = true; renderCheckout(); break;
     case 'admin-login': doAdminLogin(); break;
-    case 'admin-logout': LS.set('admin', ''); clearAuth(); toast('Sesión de administrador cerrada'); openAdminLogin(); break;
+    case 'admin-logout': {
+      LS.set('admin', ''); clearAuth();
+      const p = $('#adminPage'); if (p){ p.classList.remove('open'); p.hidden = true; }
+      document.body.classList.remove('admin-open');
+      toast('Sesión de administrador cerrada');
+      openAdminLogin();
+      break;
+    }
     case 'admin-tab': state.adminTab = el.dataset.tab; renderAdmin(); break;
     case 'admin-reset-inventory': resetInventory(); break;
     case 'category': state.category = el.dataset.cat; state.visible = 8; renderChips(); renderProducts(); break;
