@@ -796,6 +796,9 @@ input.is-locked,textarea.is-locked,select.is-locked{background:var(--surface-2);
 
 /* ---------- Página de administración (completa) ---------- */
 .nav-admin{font-weight:700}
+.nav-salir{font-weight:600}
+.nav-salir:hover{color:var(--danger)!important}
+.nav-salir:hover::after{background:var(--danger)}
 .admin-page{position:fixed;inset:0;z-index:130;background:var(--bg);overflow-y:auto;display:none}
 .admin-page.open{display:block}
 body.admin-open{overflow:hidden}
@@ -953,6 +956,21 @@ img,svg,video,canvas{max-width:100%}
 /* Pedidos y Carrito van con icono + contador: así el menú nunca se sale del ancho */
 .orders-btn-label,.cart-btn span:not(.cart-badge){display:none}
 .orders-btn,.cart-btn{padding:0 12px}
+/* --- barra superior: más espacio para el menú en pantallas medianas --- */
+@media (min-width:1151px){
+  .site-header .container{width:min(1380px,100% - 40px)}
+}
+@media (min-width:1151px){
+  .nav{gap:13px}
+  .nav a{font-size:13.5px}
+}
+@media (max-width:1320px) and (min-width:1151px){
+  .orders-btn-label{display:none}
+  .site-header .hide-sm{display:none}
+}
+@media (max-width:1240px) and (min-width:1151px){
+  .nav a[href="#cuidados"],.nav a[href="#como-comprar"]{display:none}
+}
 @media (max-width:1400px){
   .nav-inner{gap:16px}
   .nav{gap:13px}
@@ -1073,6 +1091,8 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
       <a href="#cuidados">Cuidados</a>
       <a href="#resenas">Reseñas</a>
       <a href="#contacto">Contacto</a>
+      <a href="#admin" class="nav-admin" data-action="open-admin" id="adminNavLink" hidden>Administración</a>
+      <a href="#" class="nav-salir" data-action="admin-salir-tienda" id="adminSalirBtn" hidden>Cerrar sesión</a>
     </nav>
 
     <div class="nav-actions">
@@ -2829,11 +2849,19 @@ function showAdminPage(){
   const page = $('#adminPage');
   if (page){ page.hidden = false; page.classList.add('open'); page.scrollTop = 0; }
   document.body.classList.add('admin-open');
+  actualizarEntradaAdmin();
+}
+function actualizarEntradaAdmin(){
+  const on = isAdmin();
+  const link = $('#adminNavLink'); if (link) link.hidden = !on;
+  const salir = $('#adminSalirBtn'); if (salir) salir.hidden = !on;
+  document.body.classList.toggle('admin-logueado', on);
 }
 function closeAdminPage(){
   const page = $('#adminPage');
   if (page){ page.classList.remove('open'); page.hidden = true; }
   document.body.classList.remove('admin-open');
+  actualizarEntradaAdmin();
   if (needsWelcome()) openWelcome(true);
 }
 function closeOverlaysSilent(){
@@ -4412,6 +4440,13 @@ document.addEventListener('click', e => {
     case 'acceso-continuar': cerrarAcceso(); break;
     case 'acceso-admin': abrirAccesoAdmin(); break;
     case 'admin-acceso-salir': cerrarAccesoAdmin(); if (needsWelcome()) openWelcome(true); else { window.scrollTo(0, 0); } break;
+    case 'admin-salir-tienda': {
+      LS.set('admin', ''); clearAuth();
+      actualizarEntradaAdmin();
+      toast('Sesión de administrador cerrada');
+      if (needsWelcome()) openWelcome(true);
+      break;
+    }
     case 'toggle-menu': {
       const nav = $('#mainNav'); const open = nav.classList.toggle('open');
       el.setAttribute('aria-expanded', String(open)); break;
@@ -4448,6 +4483,7 @@ document.addEventListener('click', e => {
       LS.set('admin', ''); clearAuth();
       const p = $('#adminPage'); if (p){ p.classList.remove('open'); p.hidden = true; }
       document.body.classList.remove('admin-open');
+      actualizarEntradaAdmin();
       toast('Sesión de administrador cerrada');
       openAdminLogin();
       break;
@@ -4556,6 +4592,7 @@ renderReviews();
 cargarCatalogo();
 cargarResenas();
 renderAccount();
+actualizarEntradaAdmin();
 applySessionToCheckout();
 if (needsWelcome()) openWelcome(true);
 initCarousel();
