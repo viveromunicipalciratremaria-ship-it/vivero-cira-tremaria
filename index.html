@@ -1055,6 +1055,23 @@ html:has(body.admin-open){overflow:hidden}
 
 
 
+/* ===== ubicación en la banda de contacto ===== */
+.contact-dir{display:block;line-height:1.75}
+.contact-dir svg{color:var(--lime);vertical-align:-2px;margin-right:6px}
+.contact-map{display:flex;align-items:center;gap:13px;padding:13px 16px;border-radius:16px;text-decoration:none;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;transition:.22s ease}
+.contact-map:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.42);transform:translateY(-2px)}
+.contact-map-pin{width:38px;height:38px;flex:none;border-radius:12px;display:grid;place-items:center;
+  background:var(--gold);color:#163024}
+.contact-map-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.contact-map-txt strong{font-size:14px;font-weight:700;letter-spacing:.01em}
+.contact-map-txt small{font-size:11.5px;color:#b9d2c3}
+.contact-map-go{font-size:15px;color:var(--lime);margin-left:4px}
+@media (max-width:620px){
+  .contact-map{width:100%;justify-content:flex-start}
+  .contact-dir{font-size:13px}
+}
+
 /* ===== Cabecera del sitio en teléfonos ===== */
 .tb-corto{display:none}
 .nav-solo-movil{display:none}
@@ -1503,8 +1520,14 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
       <div>
         <div class="eyebrow light"><span></span> Estamos para ayudarte</div>
         <h2>Visítanos o escríbenos</h2>
-        <p>Municipio Simón Bolívar, estado Anzoátegui · <span id="hoursText">Lunes a sábado, 8:00 a.m. – 5:00 p.m.</span></p>
+        <p class="contact-dir"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> Sector La Aduana, Barcelona, estado Anzoátegui</p>
+        <p class="contact-dir"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 1.9"/></svg> <span id="hoursText">Lunes a sábado, 8:00 a.m. – 3:00 p.m.</span></p>
       </div>
+      <a class="contact-map" href="https://www.google.com/maps/search/?api=1&query=Vivero+Municipal+Cira+Tremaria%2C+Sector+La+Aduana%2C+Barcelona%2C+Anzo%C3%A1tegui%2C+Venezuela" target="_blank" rel="noopener">
+        <span class="contact-map-pin"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
+        <span class="contact-map-txt"><strong>¿Dónde nos ubicamos?</strong><small>Sector La Aduana, Barcelona · Ver en Google Maps</small></span>
+        <span class="contact-map-go" aria-hidden="true">↗</span>
+      </a>
       <div class="contact-actions">
         <a class="btn btn-light" href="tel:+584160000000" id="contactPhone"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span id="contactPhoneText">+58 416 000 0000</span></a>
         <a class="btn btn-ghost" href="#" data-action="wa-general">WhatsApp</a>
@@ -1524,7 +1547,7 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
     </div>
     <div class="footer-col"><h4>Tienda</h4><a href="#catalogo">Catálogo completo</a><a href="#como-comprar">Cómo comprar</a><a href="#" data-action="open-orders">Mis pedidos</a><a href="#" data-action="toggle-favs-filter">Mis favoritos</a></div>
     <div class="footer-col"><h4>Ayuda</h4><a href="#cuidados">Preguntas frecuentes</a><a href="#cuidados">Guía de cuidados</a><a href="#" data-action="wa-general">Asesoría botánica</a><a href="#contacto">Envíos y retiro</a></div>
-    <div class="footer-col"><h4>Contacto</h4><span>Municipio Simón Bolívar, estado Anzoátegui</span><span>Lun–Sáb · 8:00 a.m. – 5:00 p.m.</span><a href="tel:+584160000000" id="footerPhone">+58 416 000 0000</a><a href="#" data-action="wa-general">Escríbenos por WhatsApp</a></div>
+    <div class="footer-col"><h4>Contacto</h4><span>Sector La Aduana, Barcelona,<br>estado Anzoátegui</span><span>Lun–Sáb · 8:00 a.m. – 3:00 p.m.</span><a href="tel:+584160000000" id="footerPhone">+58 416 000 0000</a><a href="https://www.google.com/maps/search/?api=1&query=Vivero+Municipal+Cira+Tremaria%2C+Sector+La+Aduana%2C+Barcelona%2C+Anzo%C3%A1tegui%2C+Venezuela" target="_blank" rel="noopener">¿Dónde nos ubicamos? ↗</a><a href="#" data-action="wa-general">Escríbenos por WhatsApp</a></div>
   </div>
   <div class="container footer-bottom">
     <span>© <span id="year">2026</span> Vivero Municipal Cira Tremaria · Todos los derechos reservados.</span>
@@ -1602,8 +1625,9 @@ const CONFIG = {
   whatsapp: '584147928053',          // número de WhatsApp sin + ni espacios (para wa.me)
   phone: '+584147928053',
   phoneDisplay: '+58 414-7928053',
-  location: 'Municipio Simón Bolívar, estado Anzoátegui',
-  hours: 'Lunes a sábado, 8:00 a.m. – 5:00 p.m.',
+  location: 'Sector La Aduana, Barcelona, estado Anzoátegui',
+  maps: 'https://www.google.com/maps/search/?api=1&query=Vivero+Municipal+Cira+Tremaria%2C+Sector+La+Aduana%2C+Barcelona%2C+Anzo%C3%A1tegui%2C+Venezuela',
+  hours: 'Lunes a sábado, 8:00 a.m. – 3:00 p.m.',
   currency: 'USD',
   freeShippingFrom: 60,             // envío gratis desde este subtotal con descuento aplicado
   shipping: { retiro: 0, local: 4 }, // respaldo si aún no hay distancia calculada
