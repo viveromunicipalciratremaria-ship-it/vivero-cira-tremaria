@@ -1001,6 +1001,11 @@ body.en-acceso .acceso::after{content:"";position:fixed;left:-130px;top:-140px;w
 .acceso-card .welcome .field{margin-bottom:14px}
 .acceso-card .welcome .btn-block + .btn-block{margin-top:8px}
 .acceso-card .welcome .drawer-note{margin-top:16px}
+.acceso-admin{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+  margin-top:18px;padding:16px 0 2px;border:0;border-top:1px solid var(--line);background:none;
+  font:inherit;font-size:12.5px;color:var(--ink-soft);cursor:pointer;transition:color .15s}
+.acceso-admin:hover,.acceso-admin:focus-visible{color:var(--brand)}
+.acceso-admin svg{opacity:.75}
 @media (max-width:600px){
   body.en-acceso .acceso{justify-content:flex-start;padding:24px 16px 40px;gap:20px}
   .acceso-top{gap:12px;padding:0}
@@ -1021,6 +1026,10 @@ body.en-acceso .acceso::after{content:"";position:fixed;left:-130px;top:-140px;w
     <div class="acceso-brand-txt"><strong>Vivero Municipal</strong><small>Cira Tremaria</small></div>
   </div>
     <div id="accesoBody"></div>
+    <button class="acceso-admin" type="button" data-action="acceso-admin">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      Acceso administrativo
+    </button>
   </div>
 </section>
 
@@ -1047,7 +1056,6 @@ body.en-acceso .acceso::after{content:"";position:fixed;left:-130px;top:-140px;w
       <a href="#cuidados">Cuidados</a>
       <a href="#resenas">Reseñas</a>
       <a href="#contacto">Contacto</a>
-      <a href="#admin" class="nav-admin" data-action="open-admin">Administración</a>
     </nav>
 
     <div class="nav-actions">
@@ -2793,13 +2801,11 @@ function showAdminPage(){
   const page = $('#adminPage');
   if (page){ page.hidden = false; page.classList.add('open'); page.scrollTop = 0; }
   document.body.classList.add('admin-open');
-  if (location.hash !== '#admin') history.replaceState(null, '', '#admin');
 }
 function closeAdminPage(){
   const page = $('#adminPage');
   if (page){ page.classList.remove('open'); page.hidden = true; }
   document.body.classList.remove('admin-open');
-  if (location.hash === '#admin') history.replaceState(null, '', location.pathname + location.search);
   if (needsWelcome()) openWelcome(true);
 }
 function closeOverlaysSilent(){
@@ -3445,7 +3451,14 @@ function abrirAcceso(){
 }
 function cerrarAcceso(){
   document.body.classList.remove('en-acceso');
-  closeOverlays();
+  closeOverlaysSilent();
+}
+/* El acceso al panel de administración solo existe en la pantalla de acceso. */
+function abrirAccesoAdmin(){
+  document.body.classList.remove('en-acceso');
+  closeOverlaysSilent();   // sin volver a abrir la puerta
+  $('#pantallaAcceso').scrollTop = 0;
+  openAdmin();
 }
 function renderWelcome(){
   const step = state.welcomeStep;
@@ -4363,6 +4376,7 @@ document.addEventListener('click', e => {
   switch (a){
     case 'close-overlays': closeOverlays(); break;
     case 'acceso-continuar': cerrarAcceso(); break;
+    case 'acceso-admin': abrirAccesoAdmin(); break;
     case 'toggle-menu': {
       const nav = $('#mainNav'); const open = nav.classList.toggle('open');
       el.setAttribute('aria-expanded', String(open)); break;
@@ -4501,12 +4515,7 @@ cargarCatalogo();
 cargarResenas();
 renderAccount();
 applySessionToCheckout();
-if (location.hash === '#admin'){ openAdmin(); }
-else if (needsWelcome()) openWelcome(true);
-window.addEventListener('hashchange', () => {
-  if (location.hash === '#admin' && !$('#adminPage').classList.contains('open')) openAdmin();
-  else if (location.hash !== '#admin' && $('#adminPage').classList.contains('open')) closeAdminPage();
-});
+if (needsWelcome()) openWelcome(true);
 initCarousel();
 if ('IntersectionObserver' in window){
   const io = new IntersectionObserver(entries => entries.forEach(en => { if (en.isIntersecting){ en.target.classList.add('in'); io.unobserve(en.target); } }), { threshold:.15 });
