@@ -1641,7 +1641,7 @@ const CONFIG = {
     transferencia: { banco: 'Banco de Venezuela', cuenta: '0102-0000-00-0000000000', rif: 'G-20000000-0', titular: 'Vivero Municipal Cira Tremaria' },
     zelle: { correo: 'pagos@viverociratremaria.org', titular: 'Vivero Cira Tremaria' }
   },
-  telegram: { token: '', chatId: '' },   // aviso de pedidos nuevos (token del bot + chat destino)
+  telegram: { token: '9005584790:AAGVrClCjCFKHHDXT45L-wU4UpAJo3tw24c', chatId: '' },   // bot @vivero_cira_tremaria_bot (chatId vacío = se detecta solo)
   admin: { email: 'admin@viverociratremaria.org', password: 'admin123' }, // ← credenciales del panel de administración (cambiar por las reales)
   /* ----- SUPABASE: pega aquí los datos de tu proyecto (Settings → API) -----
      1) url:     https://TU-PROYECTO.supabase.co
@@ -3152,7 +3152,7 @@ async function comprobantePDFBytes(order){
     }
     /* si el pedido ya fue entregado/cobrado, no tiene sentido pedir el pago */
     if (!/entreg/i.test(String(order.status || ''))) datosBancariosPDF();
-    firmaYSelloPDF();
+    selloPDF();
   }
 
   /* ---- 4b) datos para pagar ---- */
@@ -3198,20 +3198,16 @@ async function comprobantePDFBytes(order){
     const size = 19, tw = pdfAncho(rotulo, size, true);
     ops.push(`q ${m} ${x0.toFixed(2)} ${y0.toFixed(2)} cm BT /F2 ${size} Tf ${col(color)} rg ${((w - tw) / 2).toFixed(2)} ${(h / 2 - size * 0.36).toFixed(2)} Td (${pdfEscapar(rotulo)}) Tj ET Q`);
   }
-  function firmaYSelloPDF(){
-    if (y + 86 > 748) nuevaPagina();
-    y += 2;
+  function selloPDF(){
     const estado = String(order.status || '');
-    if (/entreg/i.test(estado)) dibujarSello(110, y + 36, 'PAGADO', VERDE);
-    else if (/cancel/i.test(estado)) dibujarSello(110, y + 36, 'ANULADO', [0.72, 0.20, 0.18]);
-    const base = y + 60;
-    linea(236, base, 372, base, [0.62, 0.68, 0.64], 0.9);
-    linea(392, base, PDF_M + PDF_CW, base, [0.62, 0.68, 0.64], 0.9);
-    texto(236, base + 13, 'Entregado por', { size: 7.6, c: GRIS });
-    texto(392, base + 13, 'Recibido por (cliente)', { size: 7.6, c: GRIS });
-    texto(236, base + 26, 'Vivero Municipal Cira Tremaria', { size: 7, c: [0.58, 0.64, 0.60] });
-    texto(392, base + 26, 'Nombre y firma', { size: 7, c: [0.58, 0.64, 0.60] });
-    y = base + 34;
+    let rotulo = '', color = VERDE;
+    if (/entreg/i.test(estado)) rotulo = 'PAGADO';
+    else if (/cancel/i.test(estado)){ rotulo = 'ANULADO'; color = [0.72, 0.20, 0.18]; }
+    if (!rotulo) return;
+    if (y + 68 > 748) nuevaPagina();
+    y += 12;
+    dibujarSello(PDF_M + PDF_CW - 76, y + 26, rotulo, color);
+    y += 58;
   }
 
   /* ---- 5) pie de cada pagina ---- */
