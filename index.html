@@ -842,6 +842,8 @@ body.admin-open .modal{z-index:150}
 .ventas-rango{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
 .ventas-rango label{display:grid;gap:5px;font-size:11.5px;font-weight:600;color:var(--ink-soft)}
 .ventas-rango input[type=date]{font:inherit;font-size:12.5px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}
+.ventas-checks{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;margin:14px 0 4px}
+.ventas-checks .ventas-check{padding:0;white-space:nowrap}
 .ventas-check{flex-direction:row;align-items:center;gap:7px;font-size:12.5px;padding-bottom:8px;cursor:pointer}
 .ventas-card{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;background:var(--surface)}
 .ventas-card h3{font-size:1rem;margin:0 0 12px}
@@ -889,6 +891,10 @@ body.admin-open .modal{z-index:150}
 .aviso-sql strong{display:block;font-size:14px;color:var(--ink);margin-bottom:4px}
 .aviso-sql p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-soft)}
 .aviso-sql code{background:rgba(0,0,0,.06);padding:1px 5px;border-radius:5px;font-size:12px}
+
+.ventas-nota{margin:2px 0 18px;font-size:12.5px;line-height:1.5;color:var(--ink-soft)}
+.ventas-nota b{color:var(--ink)}
+.ventas-pend{color:var(--accent);font-weight:600}
 
 /* ---------- Sin desplazamiento horizontal ---------- */
 html{overflow-x:hidden}
@@ -2803,7 +2809,7 @@ function adminOrdersHTML(){
       <div class="admin-stat"><span>En espera</span><strong>${counts('En espera')}</strong></div>
       <div class="admin-stat"><span>Confirmados</span><strong>${counts('Confirmado')}</strong></div>
       <div class="admin-stat"><span>En vía</span><strong>${counts('En vía')}</strong></div>
-      <div class="admin-stat"><span>Ventas (USD)</span><strong>${money(total)}</strong></div>
+      <div class="admin-stat"><span>Facturado (USD)</span><strong>${money(total)}</strong></div>
     </div>
     <div class="admin-toolbar">
       <label>Filtrar por estado
@@ -3549,6 +3555,11 @@ function mapPedidoAdmin(r){
     id: r.id, date: r.created_at, status: r.estado, total: Number(r.total || 0),
     subtotal: Number(r.subtotal || 0), shipping: Number(r.envio || 0), discount: Number(r.descuento || 0),
     items: (r.pedido_items || []).map(i => ({ id: i.producto_id || '', name: i.nombre, qty: i.cantidad, price: Number(i.precio_unitario) })),
+    /* fecha en que el pedido se marcó como Entregado (para contar la venta ese día) */
+    deliveredAt: (() => {
+      const ent = (r.pedido_eventos || []).filter(e => e && e.estado === 'Entregado').map(e => e.created_at).sort();
+      return ent.length ? ent[ent.length - 1] : (r.estado === 'Entregado' ? r.created_at : null);
+    })(),
     customer: {
       nombre: [c.nombre, c.apellido].filter(Boolean).join(' ') || 'Cliente',
       telefono: c.telefono || '', email: r.cliente_email || '', ciudad: c.ciudad || '',
@@ -3564,7 +3575,7 @@ function mapPedidoAdmin(r){
 }
 async function cargarAdminNube(){
   const [pedidos, resenas, admins, manuales, config] = await Promise.all([
-    supaAdmin('pedidos?select=*,pedido_items(*),clientes(nombre,apellido,telefono,ciudad)&order=created_at.desc&limit=300'),
+    supaAdmin('pedidos?select=*,pedido_items(*),clientes(nombre,apellido,telefono,ciudad),pedido_eventos(estado,created_at)&order=created_at.desc&limit=300'),
     supaAdmin('resenas?select=*&order=created_at.desc&limit=200'),
     supaAdmin('administradores?select=email,rol'),
     supaAdmin('ventas_manuales?select=*&order=fecha.desc&limit=500').catch(e => { if (e && e.status === 404) state.sqlVentasFalta = true; return []; }),
@@ -3612,8 +3623,25 @@ function isoLocal(d){
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+/* Las fechas de Supabase llegan en UTC. El vivero trabaja en hora de Venezuela (UTC-4),
+   así que una venta de las 8 p. m. no puede "saltar" al día siguiente. */
+const TZ_VIVERO = 'America/Caracas';
+function fechaVivero(valor){
+  if (!valor) return '';
+  const texto = String(valor);
+  /* Si ya viene como día suelto (2026-11-30) se deja igual: convertirla otra vez
+     la correría un día hacia atrás por el desfase UTC. */
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto.slice(0, 10)) && texto.length <= 10) return texto.slice(0, 10);
+  const d = valor instanceof Date ? valor : new Date(valor);
+  if (isNaN(d.getTime())) return texto.slice(0, 10);
+  return d.toLocaleDateString('en-CA', { timeZone: TZ_VIVERO });  // YYYY-MM-DD
+}
+function hoyVivero(){
+  const [y, m, d] = fechaVivero(new Date()).split('-').map(Number);
+  return new Date(y, m - 1, d);   // mediodía local implícito, sirve para sumar/restar días
+}
 function ventasRango(){
-  const hoy = new Date();
+  const hoy = hoyVivero();
   if (state.ventasDesde && state.ventasHasta) return { desde: state.ventasDesde, hasta: state.ventasHasta };
   const p = state.ventasPreset;
   if (p === 'hoy') return { desde: isoLocal(hoy), hasta: isoLocal(hoy) };
@@ -3629,15 +3657,29 @@ function ventasRango(){
   return { desde: '2000-01-01', hasta: isoLocal(hoy) };
 }
 function fechaCorta(iso){
-  const d = new Date(iso);
-  return d.toLocaleDateString('es-VE', { day: '2-digit', month: 'short' });
+  const s = String(iso || '').slice(0, 10);
+  /* Las fechas sueltas (2026-11-30) se leen como día local, no como medianoche UTC:
+     si no, la etiqueta de la gráfica se corría un día hacia atrás. */
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)){
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('es-VE', { day: '2-digit', month: 'short' });
+  }
+  return new Date(iso).toLocaleDateString('es-VE', { day: '2-digit', month: 'short', timeZone: TZ_VIVERO });
 }
 function ventasDatos(){
   const { desde, hasta } = ventasRango();
   const enRango = f => { const s = String(f || '').slice(0, 10); return s >= desde && s <= hasta; };
-  const pedidos = adminOrderSource().filter(o => enRango(o.date) && o.status !== 'Cancelado');
+  const soloEntregados = state.ventasSoloEntregados !== false;
+  const fechaVenta = o => fechaVivero((soloEntregados && o.deliveredAt) || o.date);
+  const pedidos = adminOrderSource()
+    .filter(o => soloEntregados ? o.status === 'Entregado' : o.status !== 'Cancelado')
+    .map(o => ({ ...o, fechaVenta: fechaVenta(o) }))
+    .filter(o => enRango(o.fechaVenta));
   const manuales = (state.ventasManuales || []).filter(v => enRango(v.fecha))
     .filter(() => state.incluirManuales);
+  const enCurso = soloEntregados
+    ? adminOrderSource().filter(o => o.status !== 'Entregado' && o.status !== 'Cancelado' && enRango(fechaVivero(o.date)))
+    : [];
   const ingresosApp = pedidos.reduce((a, o) => a + Number(o.total || 0), 0);
   const ingresosManual = manuales.reduce((a, v) => a + Number(v.monto || 0), 0);
   const costosManual = manuales.reduce((a, v) => a + Number(v.costo || 0), 0);
@@ -3645,6 +3687,8 @@ function ventasDatos(){
   return {
     desde, hasta, pedidos, manuales, ingresosApp, ingresosManual, costosManual,
     margenManual: ingresosManual - costosManual,
+    pendientes: enCurso.length,
+    montoPendiente: enCurso.reduce((a, o) => a + Number(o.total || 0), 0),
     total: ingresosApp + (state.incluirManuales ? ingresosManual : 0),
     plantas,
     ticket: pedidos.length ? ingresosApp / pedidos.length : 0
@@ -3657,7 +3701,7 @@ function serieVentas(d){
   const porMes = dias > 45;
   const buckets = new Map();
   const key = f => {
-    const dt = new Date(String(f).slice(0, 10) + 'T00:00:00');
+    const dt = new Date(fechaVivero(f) + 'T00:00:00');
     return porMes ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}` : isoLocal(dt);
   };
   const label = k => porMes
@@ -3667,7 +3711,7 @@ function serieVentas(d){
     if (!buckets.has(k)) buckets.set(k, { k, app: 0, manual: 0 });
     buckets.get(k)[campo] += valor;
   };
-  d.pedidos.forEach(o => empujar(key(o.date), 'app', Number(o.total || 0)));
+  d.pedidos.forEach(o => empujar(key(o.fechaVenta || o.date), 'app', Number(o.total || 0)));
   if (state.incluirManuales) d.manuales.forEach(v => empujar(key(v.fecha), 'manual', Number(v.monto || 0)));
   return [...buckets.values()].sort((a, b) => String(a.k).localeCompare(String(b.k))).map(b => ({ ...b, label: label(b.k) }));
 }
@@ -3730,8 +3774,15 @@ return `${avisoSql}
       <div class="ventas-rango">
         <label>Desde <input type="date" id="vDesde" value="${esc(d.desde)}" data-ventas-fecha="desde"></label>
         <label>Hasta <input type="date" id="vHasta" value="${esc(d.hasta)}" data-ventas-fecha="hasta"></label>
+      </div>
+      <div class="ventas-checks">
+        <label class="ventas-check"><input type="checkbox" ${state.ventasSoloEntregados !== false ? 'checked' : ''} data-ventas-entregados> Contar solo pedidos <b>entregados</b></label>
         <label class="ventas-check"><input type="checkbox" ${state.incluirManuales ? 'checked' : ''} data-ventas-manuales> Incluir ventas manuales</label>
       </div>
+      <p class="ventas-nota">${state.ventasSoloEntregados !== false
+        ? 'La gráfica suma un pedido en el momento en que lo marcas como <b>Entregado</b>, con la fecha de la entrega.'
+        : 'La gráfica suma todos los pedidos del período, excepto los cancelados.'}
+        ${d.pendientes ? `<br><span class="ventas-pend">Hay ${d.pendientes} pedido${d.pendientes === 1 ? '' : 's'} en curso por ${money(d.montoPendiente)}: se sumará${d.pendientes === 1 ? '' : 'n'} al marcarlo${d.pendientes === 1 ? '' : 's'} como Entregado.</span>` : ''}</p>
     </div>
 
     <div class="admin-stats">
@@ -3778,7 +3829,7 @@ return `${avisoSql}
         <span class="drawer-note">Para ventas de mostrador, ferias o instituciones que no pasan por la aplicación.</span>
       </div>
       <form id="ventaForm" class="venta-form" novalidate>
-        <label>Fecha<input type="date" id="vFecha" value="${isoLocal(new Date())}" required></label>
+        <label>Fecha<input type="date" id="vFecha" value="${fechaVivero(new Date())}" required></label>
         <label>Concepto<input type="text" id="vConcepto" placeholder="Ej. 10 plantas ornamentales" maxlength="80" required></label>
         <label>Cliente<input type="text" id="vCliente" placeholder="Opcional" maxlength="60"></label>
         <label>Categoría
@@ -4144,6 +4195,11 @@ document.addEventListener('change', e => {
     if (desde && hasta && desde <= hasta){ state.ventasDesde = desde; state.ventasHasta = hasta; state.ventasPreset = 'custom'; refreshAdminTab(); }
     return;
   }
+  if (e.target.matches('[data-ventas-entregados]')){
+    state.ventasSoloEntregados = e.target.checked;
+    refreshAdminTab();
+    return;
+  }
   if (e.target.matches('[data-ventas-manuales]')){
     state.incluirManuales = e.target.checked;
     refreshAdminTab();
@@ -4186,6 +4242,6 @@ setTimeout(() => $$('.reveal').forEach(el => el.classList.add('in')), 1500);
 
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62dd10ab94267ce',t:'MTc5NjA4MzI3OA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62dd10ab94267ce',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a62def19cbcb0efd',t:'MTc5NjA4NDUwOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a62def19cbcb0efd',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
