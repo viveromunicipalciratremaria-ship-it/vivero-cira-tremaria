@@ -1641,6 +1641,7 @@ const CONFIG = {
     transferencia: { banco: 'Banco de Venezuela', cuenta: '0102-0000-00-0000000000', rif: 'G-20000000-0', titular: 'Vivero Municipal Cira Tremaria' },
     zelle: { correo: 'pagos@viverociratremaria.org', titular: 'Vivero Cira Tremaria' }
   },
+  telegram: { token: '', chatId: '' },   // aviso de pedidos nuevos (token del bot + chat destino)
   admin: { email: 'admin@viverociratremaria.org', password: 'admin123' }, // ← credenciales del panel de administración (cambiar por las reales)
   /* ----- SUPABASE: pega aquí los datos de tu proyecto (Settings → API) -----
      1) url:     https://TU-PROYECTO.supabase.co
@@ -2755,6 +2756,7 @@ async function placeOrder(){
   state.orders.unshift(order);
   state.cart = {}; state.coupon = null; state.lastOrder = order; state.checkoutStep = 4;
   persist(); updateCounts(); renderCart(); renderCheckout();
+  avisarTelegram(order);
   if (!order.cloud) toast('¡Pedido registrado con éxito!');
 }
 function waMessage(order){
@@ -2787,6 +2789,67 @@ function waMessage(order){
   return lines.join('\n');
 }
 function waURL(text){ return `https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(text)}`; }
+/* ===== aviso de pedidos nuevos por Telegram ===== */
+function telegramConfig(){
+  const t = (CONFIG && CONFIG.telegram) || {};
+  return { token: String(t.token || '').trim(), chatId: String(t.chatId || '').trim() };
+}
+function textoAvisoPedido(order){
+  const d = order.customer || {};
+  const s = t => String(t === null || t === undefined ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const entrega = ({ retiro: 'Retiro en el vivero', local: 'Envío a domicilio' })[d.delivery] || 'Envío a domicilio';
+  const lineas = [
+    `🌱 <b>Nuevo pedido</b> ${s(order.id)}`,
+    `👤 ${s(d.nombre || '-')} · ${s(d.telefono || '-')}`,
+    d.email ? `✉️ ${s(d.email)}` : null,
+    `🚚 ${s(entrega)}${d.delivery === 'retiro' ? '' : ' · ' + s(d.direccion || '-')}`,
+    '',
+    ...(order.items || []).map(i => `• ${i.qty} × ${s(i.name)} — ${money(i.price * i.qty)}`),
+    '',
+    `💵 <b>Total ${money(order.total)}</b> · ${s(paymentTypeLabel(d.payment))}`,
+    `🕒 ${fechaHoraVivero(order.date)}`
+  ];
+  return lineas.filter(x => x !== null).join('\n');
+}
+async function enviarTelegram(texto){
+  const { token, chatId } = telegramConfig();
+  if (!token) throw new Error('Falta el token del bot de Telegram');
+  let destino = chatId;
+  if (!destino){
+    const info = await fetch(`https://api.telegram.org/bot${token}/getUpdates`).then(r => r.json());
+    if (!info.ok) throw new Error('Telegram rechazó el token: ' + (info.description || 'sin detalle'));
+    const lista = info.result || [];
+    for (let i = lista.length - 1; i >= 0; i--){
+      const c = (lista[i].message && lista[i].message.chat) || (lista[i].channel_post && lista[i].channel_post.chat);
+      if (c && c.id){ destino = String(c.id); break; }
+    }
+    if (!destino) throw new Error('Escríbele primero un mensaje al bot y vuelve a intentar');
+  }
+  const respuesta = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: destino, text: texto, parse_mode: 'HTML', disable_web_page_preview: true })
+  });
+  const info = await respuesta.json().catch(() => ({}));
+  if (!info.ok) throw new Error(info.description || 'Telegram no aceptó el mensaje');
+  return destino;
+}
+async function avisarTelegram(order){
+  if (!order || !telegramConfig().token) return;
+  try { await enviarTelegram(textoAvisoPedido(order)); }
+  catch (e){ console.warn('Aviso de Telegram no enviado:', e); }
+}
+async function probarTelegram(){
+  const { token, chatId } = telegramConfig();
+  if (!token){ toast('Primero hay que configurar el token del bot'); return; }
+  toast('Enviando prueba a Telegram…');
+  try {
+    const destino = await enviarTelegram(`✅ Prueba del ${CONFIG.brand}: los pedidos nuevos llegarán a este chat.`);
+    toast('Prueba enviada a Telegram' + (chatId ? '' : ' · chat ' + destino));
+  } catch (e){
+    toast('No se pudo enviar: ' + e.message);
+  }
+}
 function receiptText(order){
   const d = order.customer || {};
   return [
@@ -3055,7 +3118,7 @@ async function comprobantePDFBytes(order){
     const altoNotas = d.notas ? 22 + pdfEnvolver(d.notas, 9, false, PDF_CW - 250).length * 12.4 : 0;
     if (y + Math.max(altoCaja, altoNotas) + 30 > 742) nuevaPagina();
     texto(PDF_M, y + 13, `${(order.items || []).length} ${(order.items || []).length === 1 ? 'producto' : 'productos'}  ·  ${totalPlantas} ${totalPlantas === 1 ? 'planta' : 'plantas'}`, { size: 8.4, c: GRIS });
-    y += 30;
+    y += 24;
 
     let yc = y;
     filas.forEach(f => {
@@ -3087,6 +3150,68 @@ async function comprobantePDFBytes(order){
       const n = parrafo(PDF_M + 12, y + 29, pago, PDF_CW - 24, { size: 8.8 });
       y += 40 + (n > 1 ? (n - 1) * 12 : 0) + 8;
     }
+    /* si el pedido ya fue entregado/cobrado, no tiene sentido pedir el pago */
+    if (!/entreg/i.test(String(order.status || ''))) datosBancariosPDF();
+    firmaYSelloPDF();
+  }
+
+  /* ---- 4b) datos para pagar ---- */
+  function datosBancariosPDF(){
+    const cuentas = (typeof CONFIG !== 'undefined' && CONFIG.paymentAccounts) || {};
+    const tipo = d.payment || 'movil';
+    let filas = [], titulo = 'DATOS PARA EL PAGO';
+    if (tipo === 'efectivo'){
+      filas = [['FORMA', 'Efectivo'], ['MONEDA', d.payMoneda || 'USD'], ['LUGAR', 'En el vivero o al recibir el pedido']];
+      titulo = 'FORMA DE PAGO';
+    } else if (tipo === 'transferencia' && d.paySubtipo === 'zelle'){
+      const c = cuentas.zelle || {};
+      filas = [['ZELLE', c.correo || '-'], ['TITULAR', c.titular || '-']];
+      titulo = 'DATOS PARA EL PAGO · ZELLE';
+    } else if (tipo === 'transferencia'){
+      const c = cuentas.transferencia || {};
+      filas = [['BANCO', c.banco || '-'], ['CUENTA', c.cuenta || '-'], ['RIF', c.rif || '-'], ['TITULAR', c.titular || '-']];
+      titulo = 'DATOS PARA EL PAGO · TRANSFERENCIA';
+    } else {
+      const c = cuentas.movil || {};
+      filas = [['BANCO', c.banco || '-'], ['TELÉFONO', c.telefono || '-'], ['RIF', c.rif || '-'], ['TITULAR', c.titular || '-']];
+      titulo = 'DATOS PARA EL PAGO · PAGO MÓVIL';
+    }
+    const alto = 26 + Math.ceil(filas.length / 2) * 20;
+    if (y + alto + 12 > 742) nuevaPagina();
+    rect(PDF_M, y, PDF_CW, alto, SUAVE);
+    texto(PDF_M + 12, y + 15, titulo, { size: 6.8, bold: true, c: GRIS, tc: 0.5 });
+    filas.forEach((f, i) => {
+      const x = PDF_M + 12 + (i % 2) * (PDF_CW / 2);
+      const yy = y + 32 + Math.floor(i / 2) * 20;
+      texto(x, yy, f[0], { size: 6.4, bold: true, c: VERDE, tc: 0.4 });
+      texto(x + 66, yy, f[1], { size: 8.6, c: TINTA, max: (PDF_CW / 2) - 78 });
+    });
+    y += alto + 12;
+  }
+
+  /* ---- 4c) sello de estado + firmas ---- */
+  function dibujarSello(cx, cy, rotulo, color){
+    const w = 128, h = 42, ang = -0.12, cos = Math.cos(ang), sin = Math.sin(ang);
+    const x0 = cx - w / 2, y0 = PDF_H - cy - h / 2;
+    const m = `${cos.toFixed(4)} ${sin.toFixed(4)} ${(-sin).toFixed(4)} ${cos.toFixed(4)}`;
+    ops.push(`q ${m} ${x0.toFixed(2)} ${y0.toFixed(2)} cm ${col(color)} RG 2.4 w 0 0 ${w} ${h} re S Q`);
+    const size = 19, tw = pdfAncho(rotulo, size, true);
+    ops.push(`q ${m} ${x0.toFixed(2)} ${y0.toFixed(2)} cm BT /F2 ${size} Tf ${col(color)} rg ${((w - tw) / 2).toFixed(2)} ${(h / 2 - size * 0.36).toFixed(2)} Td (${pdfEscapar(rotulo)}) Tj ET Q`);
+  }
+  function firmaYSelloPDF(){
+    if (y + 86 > 748) nuevaPagina();
+    y += 2;
+    const estado = String(order.status || '');
+    if (/entreg/i.test(estado)) dibujarSello(110, y + 36, 'PAGADO', VERDE);
+    else if (/cancel/i.test(estado)) dibujarSello(110, y + 36, 'ANULADO', [0.72, 0.20, 0.18]);
+    const base = y + 60;
+    linea(236, base, 372, base, [0.62, 0.68, 0.64], 0.9);
+    linea(392, base, PDF_M + PDF_CW, base, [0.62, 0.68, 0.64], 0.9);
+    texto(236, base + 13, 'Entregado por', { size: 7.6, c: GRIS });
+    texto(392, base + 13, 'Recibido por (cliente)', { size: 7.6, c: GRIS });
+    texto(236, base + 26, 'Vivero Municipal Cira Tremaria', { size: 7, c: [0.58, 0.64, 0.60] });
+    texto(392, base + 26, 'Nombre y firma', { size: 7, c: [0.58, 0.64, 0.60] });
+    y = base + 34;
   }
 
   /* ---- 5) pie de cada pagina ---- */
@@ -3107,9 +3232,9 @@ async function comprobantePDFBytes(order){
   ops = []; paginas.push(ops);
   cabecera(true);
   ficha();
-  y += 14;
+  y += 10;
   columnas();
-  y += 12;
+  y += 8;
   tabla(order.items || []);
   cierre();
   pies();
@@ -3555,6 +3680,7 @@ function adminOrdersHTML(){
           ${ORDER_STATUSES.map(s => `<option value="${s}" ${f === s ? 'selected' : ''}>${s}</option>`).join('')}
         </select>
       </label>
+      <button type="button" class="btn btn-outline btn-sm" data-action="test-telegram">Probar aviso de Telegram</button>
     </div>
     ${list.length ? list.map(adminOrderCardHTML).join('') : `<div class="cart-empty"><h3>Sin pedidos ${f === 'todos' ? '' : 'con este estado'}</h3><p>Cuando un cliente confirme una compra aparecerá aquí.</p></div>`}`;
 }
@@ -5106,6 +5232,7 @@ document.addEventListener('click', e => {
       break;
     }
     case 'admin-tab': state.adminTab = el.dataset.tab; renderAdmin(); break;
+    case 'test-telegram': probarTelegram(); break;
     case 'admin-reset-inventory': resetInventory(); break;
     case 'category': state.category = el.dataset.cat; state.visible = 8; renderChips(); renderProducts(); break;
     case 'clear-filters': resetFilters(); break;
