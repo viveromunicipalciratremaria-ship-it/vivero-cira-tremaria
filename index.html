@@ -1195,6 +1195,218 @@ body.en-acceso > *:not(.acceso):not(.toast-wrap){display:none !important}
   .acceso-mark{width:78px;height:78px;border-radius:20px}
   .acceso-card{max-width:none;padding:20px 18px 24px}
 }
+
+/* ==========================================================
+   PULIDO FINAL — orden visual, escala y tacto
+   ========================================================== */
+
+/* --- 1. Ritmo vertical y navegación --- */
+html{scroll-behavior:smooth}
+section[id]{scroll-margin-top:104px}
+.section{padding:clamp(56px,6.2vw,82px) 0}
+.steps-section{padding-block:clamp(48px,5vw,68px)}
+.reviews-section{padding-top:clamp(52px,5.6vw,76px)}
+.eyebrow{margin-bottom:14px}
+
+/* --- 2. Hero: contraste y jerarquía --- */
+.hero-overlay{
+  background:
+    linear-gradient(102deg, rgba(6,26,17,.94) 0%, rgba(6,26,17,.86) 30%, rgba(6,26,17,.52) 58%, rgba(6,26,17,.34) 100%),
+    linear-gradient(to top, rgba(6,26,17,.72) 0%, rgba(6,26,17,.12) 42%, transparent 70%);
+}
+.hero-copy{max-width:600px}
+.hero-copy>p{max-width:520px}
+.hero h1{text-wrap:balance}
+.hero-stats>div{padding-right:22px}
+.hero-stats>div+div{border-left:1px solid rgba(255,255,255,.22);padding-left:22px}
+.hero-card{backdrop-filter:blur(10px);background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.26)}
+
+/* --- 3. Catálogo: tarjetas parejas --- */
+#productGrid{align-items:stretch}
+.product-card{height:100%}
+.product-body{padding-bottom:16px}
+.product-bottom{margin-top:auto;padding-top:14px}
+.product-body h3{line-height:1.2}
+.product-cat{letter-spacing:.12em}
+.stock-warn{margin-top:9px}
+.quick-btn{
+  position:absolute;left:12px;bottom:12px;right:auto;width:auto;
+  padding:8px 13px;border-radius:999px;font-size:11px;letter-spacing:.04em;
+  background:rgba(10,30,20,.62);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.28);
+}
+@media (hover:hover) and (pointer:fine){
+  .quick-btn{opacity:0;transform:translateY(6px);transition:opacity .25s,transform .25s;left:0;right:0;border-radius:0;padding:12px;font-size:12px;background:rgba(10,30,20,.72)}
+  .product-card:hover .quick-btn,.product-card:focus-within .quick-btn{opacity:1;transform:none}
+}
+.fav-btn{transition:transform .2s,background .2s}
+.fav-btn:hover{transform:scale(1.08)}
+
+
+/* --- 3b. Tarjeta en teléfono: precio y botón sin apretarse --- */
+.quick-btn .lbl-corto{display:none}
+@media (max-width:700px){
+  .quick-btn{left:10px;bottom:10px;padding:7px 12px;font-size:11px;height:auto;line-height:1;letter-spacing:.02em}
+  .quick-btn .lbl-largo{display:none}
+  .quick-btn .lbl-corto{display:inline}
+  .product-bottom{flex-direction:column;align-items:stretch;gap:8px;border-top:1px solid var(--line)}
+  .price{font-size:1.18rem;display:block}
+  .price small{display:block;font-size:9.5px;margin-top:2px}
+  .add-btn{width:100%;justify-content:center;min-height:42px}
+  .hero .eyebrow.light{font-size:9.5px;letter-spacing:.14em}
+  .hero-stats span{max-width:78px}
+}
+
+/* --- 4. Reseñas: tarjeta de resumen equilibrada --- */
+.reviews-summary{padding:20px 24px;gap:22px;grid-template-columns:122px 1fr;align-items:center}
+.summary-score{text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.summary-score strong{font-size:2.1rem;line-height:1;margin:0}
+.summary-score .stars{margin:2px 0 0}
+.summary-score span{margin:0;font-size:11px}
+.summary-bars{padding-right:4px;display:flex;flex-direction:column;gap:7px}
+.summary-bars .bar-row{display:grid;grid-template-columns:30px 1fr 26px;align-items:center;gap:10px;font-size:12px}
+.summary-bars .bar-row em{font-style:normal;text-align:right;color:var(--ink-soft)}
+.section-note{max-width:52ch}
+
+/* --- 5. Preguntas frecuentes: más compactas --- */
+.faq-list details{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:0 20px;margin-bottom:10px;transition:border-color .2s,box-shadow .2s}
+.faq-list details[open]{border-color:rgba(10,90,48,.35);box-shadow:var(--shadow-sm)}
+.faq-list summary{font-size:16.5px;padding:16px 0;gap:18px}
+.faq-list summary span{flex:none;font-size:20px;line-height:1;transition:transform .25s}
+.faq-list details[open] summary span{transform:rotate(45deg)}
+
+/* --- 6. Botones y controles: mismo alto, buen tacto --- */
+.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn-sm{min-height:38px}
+.icon-btn{min-width:40px;min-height:40px}
+button,input,select,textarea,a{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:8px}
+
+/* --- 7. Ajustes finos para teléfono --- */
+@media (max-width:700px){
+  .section{padding-block:46px}
+  .steps-section{padding-block:38px}
+  .reviews-section{padding-top:46px}
+  .hero-inner{padding:46px 0 54px;flex-direction:column;align-items:stretch}
+  .hero h1{font-size:clamp(2.05rem,9vw,2.7rem);line-height:1.08;margin-bottom:16px}
+  .hero-copy>p{font-size:14.6px;line-height:1.62;margin-bottom:22px}
+  .hero-cta{flex-direction:column;gap:10px}
+  .hero-cta .btn{width:100%}
+  .hero-stats{gap:0;margin-top:22px;padding-top:16px;border-top:1px solid rgba(255,255,255,.18)}
+  .hero-stats strong{font-size:1.22rem}
+  .hero-stats span{font-size:10.5px;letter-spacing:.02em}
+  .hero-card{display:none}
+  .hero-scroll{display:none}
+  .hero{min-height:auto}
+  .section-note{font-size:14px}
+  .faq-list summary{font-size:15.4px;padding:14px 0}
+  .faq-list details{padding:0 16px}
+  .reviews-summary{grid-template-columns:1fr;gap:14px;padding:16px 18px;text-align:left}
+  .summary-score{text-align:left;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .summary-score strong{font-size:1.8rem;margin:0}
+  .summary-score span{margin:0}
+  .product-card{border-radius:14px}
+  .product-body{padding:12px 12px 14px}
+  .product-cat{font-size:9.5px}
+  .product-body h3{font-size:15.5px}
+  .sci{font-size:10.5px}
+  .tags span{font-size:9.5px;padding:3px 7px}
+  .price{font-size:1.22rem}
+  .price small{font-size:9px}
+  .add-btn{min-height:40px;padding:0 12px;font-size:12px}
+  .about-lead,.about p{font-size:15.2px;line-height:1.66}
+  .contact-map{padding:12px 14px}
+  .footer-col a,.footer-col span{font-size:13.5px}
+}
+
+/* --- 7b. Resumen de reseñas en teléfono (alineado a la izquierda) --- */
+@media (max-width:700px){
+  .reviews-summary{grid-template-columns:1fr;gap:16px;padding:18px 18px 20px;text-align:left}
+  .summary-score{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;text-align:left;flex-wrap:wrap}
+  .summary-score strong{font-size:1.7rem;line-height:1;margin:0}
+  .summary-score .stars{margin:0}
+  .summary-score span{width:100%;margin:0}
+  .summary-bars .bar-row{grid-template-columns:34px 1fr 24px}
+}
+
+/* --- 7c. Pie de página en dos columnas (teléfono) --- */
+@media (max-width:700px){
+  .footer-grid{grid-template-columns:1fr 1fr;gap:28px 18px}
+  .footer-brand,.footer-col:last-child{grid-column:1/-1}
+  .footer-logo-wrap img{max-width:150px}
+  .footer-col h4{margin-bottom:10px}
+}
+
+/* --- 7d. Checkout y ficha de producto en teléfono --- */
+.checkout-brand{text-align:right;font-size:12px;color:var(--ink-soft);max-width:190px}
+@media (max-width:700px){
+  .checkout-brand{display:none}
+  .checkout-head{padding:18px 18px 16px}
+  .checkout-head h2{font-size:1.45rem}
+  .wizard{gap:6px}
+  .wizard-step{font-size:10.5px}
+  .wizard-step i{width:20px;height:20px;font-size:10px}
+  .wizard-line{flex:1 1 10px;min-width:10px}
+  .quick-box{max-height:92dvh}
+  .quick-media{min-height:0;max-height:30dvh}
+  .quick-media img{height:30dvh;max-height:none}
+  .quick-info{padding:18px 18px 66px}
+  .quick-info h2{font-size:1.55rem}
+  .quick-info .sci{margin-bottom:10px}
+  .quick-desc{font-size:13.6px;line-height:1.6;margin-bottom:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .care-grid{gap:8px;margin-bottom:14px}
+  .care-cell{padding:9px 12px}
+  .care-cell span{font-size:9.5px;margin-bottom:2px}
+  .care-cell strong{font-size:13px}
+  .quick-price{padding:12px 0 2px;margin-bottom:12px}
+  .quick-price .price{font-size:24px}
+  .quick-actions{position:sticky;bottom:-18px;background:var(--surface);padding:12px 18px 16px;margin:0 -18px;border-top:1px solid var(--line);z-index:3;box-shadow:0 -10px 24px rgba(10,30,20,.08)}
+  .quick-actions .btn{min-height:46px}
+  .quick-actions .btn svg{width:18px;height:18px;flex:none}
+  .quick-stock{margin-top:8px}
+}
+
+/* --- 7e. Avisos flotantes arriba en teléfono (no tapan los botones) --- */
+@media (max-width:700px){
+  #toasts{top:calc(env(safe-area-inset-top,0px) + 62px);bottom:auto;left:12px;right:12px;align-items:stretch}
+  .toast{max-width:none;min-width:0;width:100%;font-size:12.5px;padding:11px 14px}
+}
+
+/* --- 7g. Pedidos del panel en teléfono: datos en dos columnas legibles --- */
+@media (max-width:700px){
+  .admin-order-grid{grid-template-columns:1fr 1fr;gap:12px 14px}
+  .admin-order-grid strong{overflow-wrap:anywhere;word-break:break-word}
+  .admin-order-top{flex-wrap:wrap;gap:6px}
+  .admin-order-card{padding:15px}
+}
+
+/* --- 7h. Cabecera y acciones del panel en teléfono --- */
+@media (max-width:620px){
+  .admin-page-top{flex-wrap:nowrap;align-items:center;padding:10px 12px;gap:8px}
+  .admin-page-brand{flex:1 1 auto;min-width:0}
+  .admin-page-title small{display:none}
+  .admin-page-title strong{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .admin-page-actions{flex:0 0 auto;gap:6px}
+  .admin-page-actions .btn{font-size:11.5px;padding:7px 10px;min-height:38px}
+  .admin-order-actions{width:100%;margin-left:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .admin-order-actions .btn{width:100%;justify-content:center}
+  .admin-order-actions .btn-danger{grid-column:1/-1}
+  .admin-status-label{margin-left:auto}
+}
+
+/* --- 7f. Tarjetas de opción del checkout: el texto no se sale --- */
+.radio-card span{min-width:0;flex:1}
+.radio-card small{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.radio-card b{flex:none;white-space:nowrap}
+
+/* --- 7i. Casillas y selectores con el color del vivero --- */
+input[type="checkbox"],input[type="radio"]{accent-color:var(--brand)}
+select{accent-color:var(--brand)}
+
+/* --- 8. Respeto por quien prefiere menos movimiento --- */
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+}
 </style>
 </head>
 <body>
@@ -1931,18 +2143,18 @@ function cardHTML(p, i){
       <img src="${p.image}" alt="${esc(p.name)} (${esc(p.sci)})" loading="lazy">
       ${p.badge ? `<span class="badge ${badgeClass}">${esc(p.badge)}</span>` : ''}
       <button type="button" class="fav-btn ${fav ? 'active' : ''}" data-action="fav" data-id="${p.id}" aria-label="${fav ? 'Quitar de' : 'Añadir a'} favoritos" aria-pressed="${fav}">${I.heart}</button>
-      <button type="button" class="quick-btn" data-action="quick" data-id="${p.id}">Ver ficha completa</button>
+      <button type="button" class="quick-btn" data-action="quick" data-id="${p.id}"><span class="lbl-largo">Ver ficha completa</span><span class="lbl-corto">Ver ficha</span></button>
     </div>
     <div class="product-body">
       <div class="product-cat">${esc(catLabel(p.category))}</div>
       <h3>${esc(p.name)}</h3>
       <p class="sci">${esc(p.sci)}</p>
       <div class="tags"><span>${I.sunSmall} ${esc(p.luz)}</span><span>${I.drop} ${esc(p.riego)}</span></div>
+      ${!sold && p.stock <= 5 ? `<div class="stock-warn">Solo quedan ${p.stock} unidades</div>` : ''}
       <div class="product-bottom">
         <div class="price">${money(p.price)}<small>por unidad · USD</small></div>
         <button type="button" class="add-btn" data-action="add" data-id="${p.id}" ${sold ? 'disabled' : ''}>${sold ? 'Agotado' : I.cart + ' Agregar'}</button>
       </div>
-      ${!sold && p.stock <= 5 ? `<div class="stock-warn">Solo quedan ${p.stock} unidades</div>` : ''}
     </div>
   </article>`;
 }
@@ -1994,7 +2206,7 @@ function summaryRows(t){
   const distText = d.delivery !== 'retiro' && d.distanceKm != null ? ` · ${d.distanceKm.toFixed(1)} km${d.distanceSource === 'ruta' ? ' por carretera' : ' (aprox.)'}` : '';
   return `<div class="summary-row"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
     ${t.discount ? `<div class="summary-row discount"><span>Cupón ${esc(CONFIG.coupon.code)} (−${CONFIG.coupon.percent}%)</span><span>−${money(t.discount)}</span></div>` : ''}
-    <div class="summary-row"><span>Envío (${esc(deliveryLabel())}${distText})</span><span>${t.shipping ? money(t.shipping) : 'Gratis'}</span></div>
+    <div class="summary-row"><span>Envío${distText}</span><span>${t.shipping ? money(t.shipping) : 'Gratis'}</span></div>
     <div class="summary-total"><span>Total</span><strong>${money(t.total)}</strong></div>`;
 }
 function deliveryLabel(){
@@ -2652,7 +2864,7 @@ function renderCheckout(){
   $('#checkoutBody').innerHTML = `${closeBtn}
     <div class="checkout-head">
       <div><h2>${titles[state.checkoutStep] || 'Finalizar compra'}</h2><p>${cartQty()} ${cartQty() === 1 ? 'planta' : 'plantas'} · Total ${money(t.total)}</p>${wizardHTML()}</div>
-      <div style="text-align:right;font-size:12px;color:var(--ink-soft)">${esc(CONFIG.brand)}</div>
+      <div class="checkout-brand">${esc(CONFIG.brand)}</div>
     </div>
     <div class="checkout-grid">
       <div class="checkout-form">${bodyHTML}</div>
